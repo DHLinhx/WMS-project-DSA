@@ -5,5 +5,8 @@
 #include <string>
 
 #include "../persistence/CsvStorage.hpp"
-
+class DataGenerator {
+public:
+  WarehouseData generate(int scale, int seed = 42);
+};
 #endif
