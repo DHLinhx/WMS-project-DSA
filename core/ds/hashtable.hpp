@@ -9,7 +9,7 @@ inline int hashkey(int key,int cap){
     return h;
 }
 
-inline int hashkey(std::string& key,int cap){
+inline int hashkey(const std::string& key, int cap){
     long long h=0;
     for (unsigned char c: key){
         h= (h*31+c) % cap;
@@ -39,19 +39,34 @@ class HashTable{
             while (curr !=nullptr){
                 Node* nextNode= curr->next;
                 int idx=hashkey(curr->key,newcap);
+                curr->next = newbuckets[idx];
                 newbuckets[idx]=curr;
                 curr=nextNode;
             }
         }
-        delete[] bucktets;
+        delete[] buckets;
         buckets = newbuckets;
         capacity = newcap;
+    }
+
+    public:
+    explicit HashTable(int initialCap = 101)
+        : capacity(initialCap > 0 ? initialCap : 101), count(0) {
+        buckets = new Node*[capacity];
+        for (int i = 0; i < capacity; i++) {
+            buckets[i] = nullptr;
+        }
+    }
+
+    ~HashTable() {
+        clear();
+        delete[] buckets;
     }
 
     HashTable(const HashTable&)=delete;
     HashTable& operator=(const HashTable&) = delete;
 
-    void insert(const K& key, cosnt V& value){
+    void insert(const K& key, const V& value){
     int idx = hashkey(key,capacity);
     Node* curr= buckets[idx];
 
@@ -72,8 +87,8 @@ class HashTable{
     count++;
     }
 
-    V* find(const K* key){
-        int idx = haskey(key,capacity);
+    V* find(const K& key){
+        int idx = hashkey(key,capacity);
         Node* curr = buckets[idx];
         while (curr !=nullptr){
             if(curr->key == key){
@@ -84,13 +99,25 @@ class HashTable{
         return nullptr;
     }
 
-    bool contains(const K* key){
+    const V* find(const K& key) const {
+        int idx = hashkey(key,capacity);
+        Node* curr = buckets[idx];
+        while (curr !=nullptr){
+            if(curr->key == key){
+                return &(curr->value);
+            }
+            curr=curr->next;
+        }
+        return nullptr;
+    }
+
+    bool contains(const K& key) const {
         return find(key) != nullptr; 
     }
 
     bool remove(const K& key){
         int idx =hashkey(key,capacity);
-        Node* cur = buckets[idx];
+        Node* curr = buckets[idx];
         Node* prev = nullptr;
 
         while(curr !=nullptr){
@@ -98,7 +125,7 @@ class HashTable{
                 if(prev == nullptr){
                     buckets[idx]=curr->next;
                 }
-                else {prev-> next=curr->next};
+                else {prev-> next=curr->next;}
                 delete curr;
                 count--;
                 return true;
@@ -106,12 +133,12 @@ class HashTable{
             prev=curr;
             curr=curr->next;
         }
-        return false
+        return false;
     }
     void clear(){
         for (int i=0;i<capacity;i++){
             Node* curr = buckets[i];
-            while (curr != nulllptr){
+            while (curr != nullptr){
                 Node* nextNode= curr-> next;
                 delete curr;
                 curr = nextNode;
@@ -120,10 +147,10 @@ class HashTable{
         }
         count = 0;
     }
-    int size const{return count};
+    int size() const {return count;}
     int bucketcount() const {return capacity;}
-    bool empty() const (return count==0;)
-    double loadfactor() const {return 1.0 * count/capacity};
+    bool empty() const {return count==0;}
+    double loadfactor() const {return 1.0 * count/capacity;}
 };
 
 
