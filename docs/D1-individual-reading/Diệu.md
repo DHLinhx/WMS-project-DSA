@@ -1,7 +1,7 @@
 # BÀI ĐỌC - HIỂU ĐỀ BÀI CÁ NHÂN (D1)
 
 **Đề tài:** Hệ thống Quản lý Kho hàng & Xử lý Đơn hàng Thương mại điện tử  
-**Sinh viên:** [Đặng Đình Diệu] — **MSSV:** [25162013]
+**Sinh viên:** Đặng Đình Diệu — **MSSV:** 25162013
 
 ## 1. Tóm tắt quy trình nghiệp vụ từ bài đọc
 Một hệ thống kho hàng và xử lý đơn hàng TMĐT vận hành dựa trên nền móng gồm đội ngũ nhân sự (nhận hàng, lấy hàng, đóng gói, CSKH, kế toán), hạ tầng kho chia khu rõ ràng (nhập, lưu trữ, đóng gói, hàng hoàn), trang thiết bị (kệ, máy quét mã vạch, máy in vận đơn) và dữ liệu nền (sơ đồ kệ, nhà cung cấp, khách hàng). Quy trình vận hành gồm 8 khâu khép kín:
