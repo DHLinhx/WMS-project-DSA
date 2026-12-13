@@ -77,7 +77,7 @@ class HashTable{
         }
         curr=curr->next;
     }
-    if ((count +1.0)/capacity >0.7){
+    if ((count +1.0)/capacity >0.75){
         rehash(capacity *2 +1);
         idx = hashkey(key,capacity);
     }
