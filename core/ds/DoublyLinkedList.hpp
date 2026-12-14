@@ -27,11 +27,9 @@ public:
         clear();
     }
 
-    // Khóa copy mặc định để tránh lỗi double-free con trỏ
     DoublyLinkedList(const DoublyLinkedList&) = delete;
     DoublyLinkedList& operator=(const DoublyLinkedList&) = delete;
 
-    // Thêm vào cuối danh sách trong O(1), trả về con trỏ Node* để CancellableQueue lưu vào HashTable
     Node* pushBack(const T& value) {
         Node* node = new Node(value);
         if (tail_ == nullptr) {
@@ -45,7 +43,6 @@ public:
         return node;
     }
 
-    // Lấy và xóa phần tử đầu danh sách trong O(1)
     T popFront() {
         if (empty()) {
             throw std::underflow_error("DoublyLinkedList is empty");
@@ -55,7 +52,6 @@ public:
         return value;
     }
 
-    // Xóa trực tiếp 1 node theo con trỏ trong O(1) (xử lý đủ 4 case: đầu, cuối, giữa, duy nhất)
     void removeNode(Node* node) {
         if (node == nullptr) {
             return;
