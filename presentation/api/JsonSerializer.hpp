@@ -2,7 +2,6 @@
 
 #include <sstream>
 #include <string>
-#include <vector>
 
 #include "../../core/ds/CancellableQueue.hpp"
 #include "../../core/model/applyorder.hpp"
@@ -83,13 +82,29 @@ public:
         return "unknown";
     }
 
-    template <typename T>
-    static std::string toJsonArray(const std::vector<T>& vec) {
+    template <typename Container>
+    static std::string toJsonArray(const Container& container) {
         std::ostringstream oss;
         oss << "[";
-        for (std::size_t i = 0; i < vec.size(); ++i) {
-            if (i > 0) oss << ",";
-            oss << toJson(vec[i]);
+        bool first = true;
+        for (const auto& elem : container) {
+            if (!first) oss << ",";
+            first = false;
+            oss << toJson(elem);
+        }
+        oss << "]";
+        return oss.str();
+    }
+
+    template <typename T>
+    static std::string toJson(const DoublyLinkedList<T>& list) {
+        std::ostringstream oss;
+        oss << "[";
+        bool first = true;
+        for (auto* curr = list.getHead(); curr != nullptr; curr = curr->next) {
+            if (!first) oss << ",";
+            first = false;
+            oss << toJson(curr->data);
         }
         oss << "]";
         return oss.str();
@@ -179,7 +194,6 @@ public:
 
     template <typename K, typename V>
     static std::string toJson(const CancellableQueue<K, V>& q) {
-        auto entries = q.toVector();
         std::ostringstream oss;
         oss << "{"
             << "\"size\":" << q.size() << ","
@@ -187,13 +201,15 @@ public:
             << "\"mapSize\":" << q.mapSize() << ","
             << "\"isConsistent\":" << toJson(q.isConsistent()) << ","
             << "\"items\":[";
-        for (std::size_t i = 0; i < entries.size(); ++i) {
-            if (i > 0) oss << ",";
+        bool first = true;
+        q.forEach([&](const typename CancellableQueue<K, V>::Entry& entry) {
+            if (!first) oss << ",";
+            first = false;
             oss << "{"
-                << "\"id\":" << toJson(entries[i].id) << ","
-                << "\"value\":" << toJson(entries[i].value)
+                << "\"id\":" << toJson(entry.id) << ","
+                << "\"value\":" << toJson(entry.value)
                 << "}";
-        }
+        });
         oss << "]}";
         return oss.str();
     }
