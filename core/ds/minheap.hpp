@@ -5,7 +5,6 @@
 #include <functional>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 template <typename T, typename Compare = std::less<T>>
 class MinHeap {
@@ -160,14 +159,16 @@ public:
 
     void clear() noexcept { size_ = 0; }
 
-    // Build-heap O(n)
-    template <typename InputIt>
-    void assign(InputIt first, InputIt last) {
+    // Build-heap O(n) tu mang thuong
+    void assign(const T* arr, std::size_t n) {
         clear();
-        for (; first != last; ++first) {
-            ensureCapacityForOneMore();
-            data_[size_++] = *first;
+        if (n > capacity_) {
+            reserve(n);
         }
+        for (std::size_t i = 0; i < n; ++i) {
+            data_[i] = arr[i];
+        }
+        size_ = n;
         heapify();
     }
 
@@ -197,9 +198,7 @@ public:
         return data_[index];
     }
 
-    std::vector<T> toVector() const {
-        return std::vector<T>(data_, data_ + size_);
-    }
+    const T* rawData() const noexcept { return data_; }
 
     bool isValidHeap() const {
         for (std::size_t i = 1; i < size_; ++i) {

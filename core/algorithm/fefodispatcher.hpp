@@ -3,7 +3,7 @@
 
 #include <cstddef>
 #include <string>
-#include <vector>
+#include <utility>
 
 #include "../ds/minheap.hpp"
 #include "../model/batch.hpp"
@@ -36,8 +36,83 @@ struct FefoResult {
     int allocatedTotal = 0;
     int availableTotal = 0;
     std::size_t discardedBatches = 0;
-    std::vector<FefoAllocation> allocations;
+    FefoAllocation* allocations = nullptr;
+    std::size_t allocationCount = 0;
+    std::size_t allocationCapacity = 0;
     std::string message;
+
+    FefoResult() = default;
+
+    FefoResult(const FefoResult& other)
+        : status(other.status),
+          success(other.success),
+          requested(other.requested),
+          allocatedTotal(other.allocatedTotal),
+          availableTotal(other.availableTotal),
+          discardedBatches(other.discardedBatches),
+          allocations(nullptr),
+          allocationCount(other.allocationCount),
+          allocationCapacity(other.allocationCount),
+          message(other.message) {
+        if (allocationCount > 0) {
+            allocations = new FefoAllocation[allocationCount];
+            for (std::size_t i = 0; i < allocationCount; ++i) {
+                allocations[i] = other.allocations[i];
+            }
+        }
+    }
+
+    FefoResult(FefoResult&& other) noexcept
+        : status(other.status),
+          success(other.success),
+          requested(other.requested),
+          allocatedTotal(other.allocatedTotal),
+          availableTotal(other.availableTotal),
+          discardedBatches(other.discardedBatches),
+          allocations(other.allocations),
+          allocationCount(other.allocationCount),
+          allocationCapacity(other.allocationCapacity),
+          message(std::move(other.message)) {
+        other.allocations = nullptr;
+        other.allocationCount = 0;
+        other.allocationCapacity = 0;
+    }
+
+    FefoResult& operator=(FefoResult other) noexcept {
+        swap(other);
+        return *this;
+    }
+
+    ~FefoResult() {
+        delete[] allocations;
+    }
+
+    void swap(FefoResult& other) noexcept {
+        std::swap(status, other.status);
+        std::swap(success, other.success);
+        std::swap(requested, other.requested);
+        std::swap(allocatedTotal, other.allocatedTotal);
+        std::swap(availableTotal, other.availableTotal);
+        std::swap(discardedBatches, other.discardedBatches);
+        std::swap(allocations, other.allocations);
+        std::swap(allocationCount, other.allocationCount);
+        std::swap(allocationCapacity, other.allocationCapacity);
+        std::swap(message, other.message);
+    }
+
+    void addAllocation(int batchid, int qty) {
+        if (allocationCount == allocationCapacity) {
+            std::size_t newCap = (allocationCapacity == 0) ? 4 : allocationCapacity * 2;
+            FefoAllocation* next = new FefoAllocation[newCap];
+            for (std::size_t i = 0; i < allocationCount; ++i) {
+                next[i] = allocations[i];
+            }
+            delete[] allocations;
+            allocations = next;
+            allocationCapacity = newCap;
+        }
+        allocations[allocationCount++] = FefoAllocation{batchid, qty};
+    }
 };
 
 class FefoDispatcher {
@@ -60,8 +135,11 @@ public:
             return result;
         }
 
-        std::vector<Batch*> taken;
+        std::size_t maxBatches = heap.size();
+        Batch** taken = (maxBatches > 0) ? new Batch*[maxBatches] : nullptr;
+        std::size_t takenCount = 0;
         int gathered = 0;
+
         while (gathered < requestQty && !heap.isEmpty()) {
             Batch* b = heap.peek();
             heap.pop();
@@ -69,16 +147,17 @@ public:
                 ++result.discardedBatches;
                 continue;
             }
-            taken.push_back(b);
+            taken[takenCount++] = b;
             gathered += b->allowcount;
         }
         result.availableTotal = gathered;
 
         // Khong du ton -> rollback
         if (gathered < requestQty) {
-            for (Batch* b : taken) {
-                heap.push(b);
+            for (std::size_t i = 0; i < takenCount; ++i) {
+                heap.push(taken[i]);
             }
+            delete[] taken;
             result.status = FefoStatus::InsufficientStock;
             result.message = "Khong du ton kho hop le: can " + std::to_string(requestQty) +
                              ", co " + std::to_string(gathered);
@@ -86,16 +165,18 @@ public:
         }
 
         int remaining = requestQty;
-        for (Batch* b : taken) {
+        for (std::size_t i = 0; i < takenCount; ++i) {
+            Batch* b = taken[i];
             int take = (b->allowcount < remaining) ? b->allowcount : remaining;
             b->allowcount -= take;
             remaining -= take;
-            result.allocations.push_back(FefoAllocation{b->batchid, take});
+            result.addAllocation(b->batchid, take);
             if (b->allowcount > 0) {
                 heap.push(b);
             }
         }
 
+        delete[] taken;
         result.status = FefoStatus::Success;
         result.success = true;
         result.allocatedTotal = requestQty;
