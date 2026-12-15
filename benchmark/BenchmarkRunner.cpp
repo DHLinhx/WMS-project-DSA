@@ -27,12 +27,12 @@ static double calcSpeedUp(double naiveMs, double dsaMs) {
   return naiveMs / dsaMs;
 }
 
-vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
+DynamicArray<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
   DataGenerator gen;
   CsvStorage storage;
   NaiveBaseline naive;
   BinarySearch bs;
-  vector<BenchmarkRow> rows;
+  DynamicArray<BenchmarkRow> rows;
 
   WarehouseData data = gen.generate(scale, 42);
   volatile long long sink = 0;
@@ -52,7 +52,7 @@ vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
   }
 
   mt19937 rng(123);
-  vector<int> qIds;
+  DynamicArray<int> qIds;
   for (int i = 0; i < 1000; i++) {
     qIds.push_back(1 + (int)(rng() % scale));
   }
@@ -93,7 +93,7 @@ vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
 
   t0 = chrono::steady_clock::now();
   for (int i = 0; i < 100; i++) {
-    vector<Batch> res =
+    DynamicArray<Batch> res =
         naive.filterByExpiryLinear(data.batches, fromDate, toDate);
     sink += (long long)res.size();
   }
@@ -101,7 +101,7 @@ vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
 
   t0 = chrono::steady_clock::now();
   for (int i = 0; i < 100; i++) {
-    vector<Batch> res = expiryIndex.queryRange(fromDate, toDate);
+    auto res = expiryIndex.queryRange(fromDate, toDate);
     sink += (long long)res.size();
   }
   double mc2RangeBstMs = calcMs(t0);
@@ -110,7 +110,7 @@ vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
                   calcSpeedUp(mc2RangeNaiveMs, mc2RangeBstMs)});
 
   MinHeap<Batch, BatchFefoLess> fefoHeap;
-  vector<Batch> naiveBatches = data.batches;
+  DynamicArray<Batch> naiveBatches = data.batches;
   for (int i = 0; i < (int)data.batches.size(); i++) {
     if (data.batches[i].allowcount > 0) {
       fefoHeap.push(data.batches[i]);
@@ -152,9 +152,9 @@ vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
 }
 
 void BenchmarkRunner::runAllAndExport(const string &csvPath) {
-  vector<BenchmarkRow> allRows;
-  vector<BenchmarkRow> r10 = runScale(10000);
-  vector<BenchmarkRow> r100 = runScale(100000);
+  DynamicArray<BenchmarkRow> allRows;
+  DynamicArray<BenchmarkRow> r10 = runScale(10000);
+  DynamicArray<BenchmarkRow> r100 = runScale(100000);
 
   for (int i = 0; i < (int)r10.size(); i++) {
     allRows.push_back(r10[i]);

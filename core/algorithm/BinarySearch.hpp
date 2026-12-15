@@ -1,15 +1,15 @@
 #ifndef BINARY_SEARCH_HPP
 #define BINARY_SEARCH_HPP
 
-#include <vector>
-
+#include "../ds/DynamicArray.hpp"
 #include "../model/batch.hpp"
 #include "../model/item.hpp"
 
 class BinarySearch {
 public:
-  int findItemById(const std::vector<Item> &sortedItems, int targetId);
-  int lowerBoundByExpiry(const std::vector<Batch> &sortedBatches, int fromDate);
+  int findItemById(const DynamicArray<Item> &sortedItems, int targetId);
+  int lowerBoundByExpiry(const DynamicArray<Batch> &sortedBatches,
+                         int fromDate);
 };
 
 #endif

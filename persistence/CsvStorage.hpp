@@ -2,18 +2,18 @@
 #define CSV_STORAGE_HPP
 
 #include <string>
-#include <vector>
 
+#include "../core/ds/DynamicArray.hpp"
 #include "../core/model/applyorder.hpp"
 #include "../core/model/batch.hpp"
 #include "../core/model/item.hpp"
 #include "../core/model/outorder.hpp"
 
 struct WarehouseData {
-  std::vector<Item> items;
-  std::vector<Batch> batches;
-  std::vector<ApplyOrder> applyOrders;
-  std::vector<OutOrder> outOrders;
+  DynamicArray<Item> items;
+  DynamicArray<Batch> batches;
+  DynamicArray<ApplyOrder> applyOrders;
+  DynamicArray<OutOrder> outOrders;
 };
 
 class CsvStorage {

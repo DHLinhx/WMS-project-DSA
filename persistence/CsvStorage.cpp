@@ -2,8 +2,8 @@
 #include <fstream>
 using namespace std;
 
-vector<string> split(string line, char sep) {
-  vector<string> cols;
+DynamicArray<string> split(string line, char sep) {
+  DynamicArray<string> cols;
   string cur = "";
   for (int i = 0; i < (int)line.size(); i++) {
     if (line[i] == '\r')
@@ -47,7 +47,7 @@ WarehouseData CsvStorage::loadAll(string dataDir) {
   while (getline(fItems, line)) {
     if (line == "")
       continue;
-    vector<string> c = split(line, ',');
+    DynamicArray<string> c = split(line, ',');
     if (c.size() < 7)
       continue;
 
@@ -67,7 +67,7 @@ WarehouseData CsvStorage::loadAll(string dataDir) {
   while (getline(fBatches, line)) {
     if (line == "")
       continue;
-    vector<string> c = split(line, ',');
+    DynamicArray<string> c = split(line, ',');
     if (c.size() < 6)
       continue;
 
@@ -85,7 +85,7 @@ WarehouseData CsvStorage::loadAll(string dataDir) {
   while (getline(fOrders, line)) {
     if (line == "")
       continue;
-    vector<string> c = split(line, ',');
+    DynamicArray<string> c = split(line, ',');
     if (c.size() < 5)
       continue;
 
@@ -96,9 +96,9 @@ WarehouseData CsvStorage::loadAll(string dataDir) {
     o.createdat = c[3];
 
     if (c[4] != "") {
-      vector<string> list = split(c[4], ';');
-      for (int i = 0; i < (int)list.size(); i++) {
-        vector<string> p = split(list[i], ':');
+      DynamicArray<string> list = split(c[4], ';');
+      for (int i = 0; i < list.size(); i++) {
+        DynamicArray<string> p = split(list[i], ':');
         if (p.size() < 2)
           continue;
         ApplyOrderItem ai;
