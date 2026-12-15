@@ -1,0 +1,11 @@
+itemid,itemname,category,unit,price,totalcount,remindthreshold
+1001,Thuoc Paracetamol 500mg,Thuoc,Hop,25000,190,50
+1002,Thuoc Amoxicillin 500mg,Thuoc,Hop,42000,60,80
+1003,Thuoc Vitamin C 1000mg,Thuoc,Tuyp,35000,180,40
+1004,Khau trang y te N95,Vat tu,Hop,120000,450,100
+1005,Khau trang y te 4 lop,Vat tu,Hop,38000,90,150
+1006,Bong bang vo trung,Vat tu,Goi,18000,175,30
+1007,Bong gon y te,Vat tu,Goi,15000,35,40
+1008,Nuoc muoi sinh ly chai 500ml,Dung dich,Chai,12000,185,60
+1009,Gang tay y te size M,Vat tu,Hop,95000,100,100
+1010,Con sat khuan 70 do,Dung dich,Chai,22000,65,50
