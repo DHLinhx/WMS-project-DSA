@@ -1,9 +1,7 @@
-#include <algorithm>
 #include <iostream>
-#include <random>
+#include <limits>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "../../core/algorithm/fefodispatcher.hpp"
 #include "../../core/ds/minheap.hpp"
@@ -69,27 +67,32 @@ void testSingleElementPushPeekPop() {
     REQUIRE_THROWS(h.pop(), std::out_of_range);
 }
 
-void testRandomInsertAndPopReturnsAscendingOrder() {
-    std::mt19937 rng(20261213);
-    std::uniform_int_distribution<int> dist(-5000, 5000);
-    std::vector<int> input;
+void testManyValuesPopInAscendingOrder() {
     MinHeap<int> h;
-
-    for (int i = 0; i < 1000; ++i) {
-        int v = dist(rng);
-        input.push_back(v);
+    long long expectedSum = 0;
+    const int n = 1000;
+    // Sinh day gia ngau nhien don gian (LCG) khong can thu vien ngoai
+    unsigned int seed = 12345;
+    for (int i = 0; i < n; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        int v = static_cast<int>((seed >> 16) % 10000) - 5000;
+        expectedSum += v;
         h.push(v);
         if (i % 50 == 0) REQUIRE(h.isValidHeap());
     }
 
-    std::vector<int> expected = input;
-    std::sort(expected.begin(), expected.end());
-
-    std::vector<int> actual;
+    int prev = std::numeric_limits<int>::min();
+    long long actualSum = 0;
+    int popped = 0;
     while (!h.isEmpty()) {
-        actual.push_back(h.pop());
+        int cur = h.pop();
+        REQUIRE(cur >= prev);
+        prev = cur;
+        actualSum += cur;
+        ++popped;
     }
-    REQUIRE(actual == expected);
+    REQUIRE(popped == n);
+    REQUIRE(actualSum == expectedSum);
 }
 
 void testDuplicateExpiryDatesTieBreakByBatchId() {
@@ -101,11 +104,11 @@ void testDuplicateExpiryDatesTieBreakByBatchId() {
     h.push(Batch{3, 1, "A5", 20270301, 10, 10});
 
     REQUIRE(h.isValidHeap());
-    REQUIRE(h.pop().batchid == 9);  // 20261231 sớm nhất
-    REQUIRE(h.pop().batchid == 1);  // 3 lô trùng 20270110 -> theo batchid tăng dần
+    REQUIRE(h.pop().batchid == 9);
+    REQUIRE(h.pop().batchid == 1);
     REQUIRE(h.pop().batchid == 2);
     REQUIRE(h.pop().batchid == 5);
-    REQUIRE(h.pop().batchid == 3);  // 20270301 muộn nhất
+    REQUIRE(h.pop().batchid == 3);
     REQUIRE(h.isEmpty());
 }
 
@@ -119,7 +122,7 @@ void testCompareByTotalCountForLowStockAlert() {
 
     REQUIRE(h.isValidHeap());
     REQUIRE(h.pop().itemCode == "IT-E");
-    REQUIRE(h.pop().itemCode == "IT-B");  // trùng totalCount=3 -> theo itemCode
+    REQUIRE(h.pop().itemCode == "IT-B");
     REQUIRE(h.pop().itemCode == "IT-D");
     REQUIRE(h.pop().itemCode == "IT-C");
     REQUIRE(h.pop().itemCode == "IT-A");
@@ -141,9 +144,9 @@ void testDynamicResizeBeyondInitialCapacity() {
 }
 
 void testBuildHeapAssignAndRemoveIf() {
-    std::vector<int> v = {9, 4, 7, 1, 8, 2, 6, 3, 5};
+    int arr[] = {9, 4, 7, 1, 8, 2, 6, 3, 5};
     MinHeap<int> h;
-    h.assign(v.begin(), v.end());
+    h.assign(arr, 9);
     REQUIRE(h.size() == 9);
     REQUIRE(h.isValidHeap());
 
@@ -151,14 +154,17 @@ void testBuildHeapAssignAndRemoveIf() {
     REQUIRE(removed == 4);
     REQUIRE(h.size() == 5);
     REQUIRE(h.isValidHeap());
-    for (int expected : {1, 3, 5, 7, 9}) {
-        REQUIRE(h.pop() == expected);
+    int expected[] = {1, 3, 5, 7, 9};
+    for (int i = 0; i < 5; ++i) {
+        REQUIRE(h.pop() == expected[i]);
     }
 }
 
 void testCopyAndMoveIndependence() {
     MinHeap<int> a;
-    for (int v : {5, 1, 3}) a.push(v);
+    a.push(5);
+    a.push(1);
+    a.push(3);
 
     MinHeap<int> b = a;
     REQUIRE(b.pop() == 1);
@@ -173,19 +179,19 @@ void testCopyAndMoveIndependence() {
 // --- Test FefoDispatcher ---
 
 void testFefoDispatchAcrossMultipleBatches() {
-    std::vector<Batch> batches = {
+    Batch batches[] = {
         {1, 10, "A1", 20270301, 30, 30},
         {2, 10, "A2", 20270115, 10, 10},
         {3, 10, "A3", 20270220, 20, 20},
     };
     BatchMinHeap h;
-    for (auto& b : batches) h.push(&b);
+    for (int i = 0; i < 3; ++i) h.push(&batches[i]);
 
     FefoResult r = FefoDispatcher::dispatch(h, 35, 20261213);
     REQUIRE(r.success);
     REQUIRE(r.status == FefoStatus::Success);
     REQUIRE(r.allocatedTotal == 35);
-    REQUIRE(r.allocations.size() == 3);
+    REQUIRE(r.allocationCount == 3);
     REQUIRE(r.allocations[0].batchid == 2 && r.allocations[0].quantity == 10);
     REQUIRE(r.allocations[1].batchid == 3 && r.allocations[1].quantity == 20);
     REQUIRE(r.allocations[2].batchid == 1 && r.allocations[2].quantity == 5);
@@ -197,18 +203,19 @@ void testFefoDispatchAcrossMultipleBatches() {
 }
 
 void testFefoInsufficientStockRollsBack() {
-    std::vector<Batch> batches = {
+    Batch batches[] = {
         {1, 10, "A1", 20270101, 5, 5},
         {2, 10, "A2", 20270201, 7, 7},
     };
     BatchMinHeap h;
-    for (auto& b : batches) h.push(&b);
+    for (int i = 0; i < 2; ++i) h.push(&batches[i]);
 
     FefoResult r = FefoDispatcher::dispatch(h, 13, 20261213);
     REQUIRE(!r.success);
     REQUIRE(r.status == FefoStatus::InsufficientStock);
     REQUIRE(r.allocatedTotal == 0);
     REQUIRE(r.availableTotal == 12);
+    REQUIRE(r.allocationCount == 0);
     REQUIRE(batches[0].allowcount == 5);
     REQUIRE(batches[1].allowcount == 7);
     REQUIRE(h.size() == 2);
@@ -216,20 +223,20 @@ void testFefoInsufficientStockRollsBack() {
 }
 
 void testFefoSkipsExpiredAndZeroBatches() {
-    std::vector<Batch> batches = {
-        {1, 10, "A1", 20261201, 10, 10},  // quá hạn (< 20261213)
-        {2, 10, "A2", 20261220, 10, 0},   // allowcount == 0
-        {3, 10, "A3", 20270101, 10, 10},  // hợp lệ
+    Batch batches[] = {
+        {1, 10, "A1", 20261201, 10, 10},
+        {2, 10, "A2", 20261220, 10, 0},
+        {3, 10, "A3", 20270101, 10, 10},
     };
     BatchMinHeap h;
-    for (auto& b : batches) h.push(&b);
+    for (int i = 0; i < 3; ++i) h.push(&batches[i]);
 
     FefoResult r = FefoDispatcher::dispatch(h, 6, 20261213);
     REQUIRE(r.success);
     REQUIRE(r.discardedBatches == 2);
-    REQUIRE(r.allocations.size() == 1);
+    REQUIRE(r.allocationCount == 1);
     REQUIRE(r.allocations[0].batchid == 3 && r.allocations[0].quantity == 6);
-    REQUIRE(batches[0].allowcount == 10);  // lô quá hạn không bị trừ
+    REQUIRE(batches[0].allowcount == 10);
     REQUIRE(batches[2].allowcount == 4);
 }
 
@@ -252,10 +259,10 @@ struct TestCase {
 }  // namespace
 
 int main() {
-    const std::vector<TestCase> tests = {
+    const TestCase tests[] = {
         {"EmptyHeapThrowsOnPeekAndPop", testEmptyHeapThrowsOnPeekAndPop},
         {"SingleElementPushPeekPop", testSingleElementPushPeekPop},
-        {"RandomInsertAndPopReturnsAscendingOrder", testRandomInsertAndPopReturnsAscendingOrder},
+        {"ManyValuesPopInAscendingOrder", testManyValuesPopInAscendingOrder},
         {"DuplicateExpiryDatesTieBreakByBatchId", testDuplicateExpiryDatesTieBreakByBatchId},
         {"CompareByTotalCountForLowStockAlert", testCompareByTotalCountForLowStockAlert},
         {"DynamicResizeBeyondInitialCapacity", testDynamicResizeBeyondInitialCapacity},
@@ -266,24 +273,25 @@ int main() {
         {"FefoSkipsExpiredAndZeroBatches", testFefoSkipsExpiredAndZeroBatches},
         {"FefoInvalidQuantityRejected", testFefoInvalidQuantityRejected},
     };
+    const int totalTests = static_cast<int>(sizeof(tests) / sizeof(tests[0]));
 
     int passed = 0;
     int failed = 0;
-    for (const auto& tc : tests) {
+    for (int i = 0; i < totalTests; ++i) {
         try {
-            tc.fn();
-            std::cout << "[ PASS ] " << tc.name << '\n';
+            tests[i].fn();
+            std::cout << "[ PASS ] " << tests[i].name << '\n';
             ++passed;
         } catch (const TestFailure& e) {
-            std::cout << "[ FAIL ] " << tc.name << " -> " << e.what() << '\n';
+            std::cout << "[ FAIL ] " << tests[i].name << " -> " << e.what() << '\n';
             ++failed;
         } catch (const std::exception& e) {
-            std::cout << "[ FAIL ] " << tc.name << " -> unexpected exception: " << e.what() << '\n';
+            std::cout << "[ FAIL ] " << tests[i].name << " -> unexpected exception: " << e.what() << '\n';
             ++failed;
         }
     }
 
-    std::cout << "\nSummary: " << passed << "/" << tests.size()
+    std::cout << "\nSummary: " << passed << "/" << totalTests
               << " passed, " << failed << " failed.\n";
     return failed == 0 ? 0 : 1;
 }
