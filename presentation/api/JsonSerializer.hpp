@@ -7,6 +7,7 @@
 #include "../../core/ds/CancellableQueue.hpp"
 #include "../../core/model/applyorder.hpp"
 #include "../../core/model/batch.hpp"
+#include "../../core/model/item.hpp"
 #include "../../core/model/orderaction.hpp"
 #include "../../core/model/outorder.hpp"
 
@@ -35,6 +36,10 @@ public:
     }
 
     static std::string toJson(int value) {
+        return std::to_string(value);
+    }
+
+    static std::string toJson(long long value) {
         return std::to_string(value);
     }
 
@@ -87,6 +92,21 @@ public:
             oss << toJson(vec[i]);
         }
         oss << "]";
+        return oss.str();
+    }
+
+    static std::string toJson(const Item& item) {
+        std::ostringstream oss;
+        oss << "{"
+            << "\"itemid\":" << item.itemid << ","
+            << "\"itemname\":" << quote(item.itemname) << ","
+            << "\"category\":" << quote(item.category) << ","
+            << "\"unit\":" << quote(item.unit) << ","
+            << "\"price\":" << item.price << ","
+            << "\"totalcount\":" << item.totalcount << ","
+            << "\"remindthreshold\":" << item.remindthreshold << ","
+            << "\"isLowStock\":" << toJson(item.isLowStock())
+            << "}";
         return oss.str();
     }
 

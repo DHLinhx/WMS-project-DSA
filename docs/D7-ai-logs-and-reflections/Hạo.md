@@ -1,0 +1,19 @@
+# Nhật ký sử dụng AI & Bài phản tư cá nhân (D7)
+
+- **Sinh viên:** Hạo — **MSSV:** 25162030
+- **Phân công:** `DoublyLinkedList`, `CancellableQueue`, `OrderDispatchService`, `JsonSerializer`
+
+## 1. Nhật ký sử dụng AI và cách tự kiểm chứng
+
+| Thời gian | Việc đã hỏi AI | Cách tự kiểm chứng & sửa lại trên máy |
+| :--- | :--- | :--- |
+| 06–07/12 | Hỏi cách dùng Git branch (`clone`, `checkout -b`, `commit`, `push`) và gợi ý khung template `DoublyLinkedList.hpp`. | Lúc tạo file từng bấm nhầm thành tạo thư mục `DoublyLinkedList.hpp`, quên bấm lưu file trong VS Code nên `g++` báo `undefined reference to WinMain`, và gặp lỗi Smart App Control chặn chạy `.exe` trên Windows 11. Sau khi tự xử lý xong hết, chạy `DoublyLinkedListTest.cpp` pass toàn bộ các case xóa đầu/giữa/cuối/rỗng. |
+| 13/12 | Hỏi cách ghép `CancellableQueue.hpp` từ `DoublyLinkedList` của mình với `hashtable.hpp` của Lĩnh. | Khi kéo `hashtable.hpp` từ `main` về kiểm tra, mình phát hiện file chưa biên dịch được (thiếu `public:`, thiếu constructor/destructor, vài lỗi gõ nhầm và thiếu nối `curr->next` trong `rehash()`). Mình đã nhắn Lĩnh sửa và đẩy lại, sau đó tự chạy `CancellableQueueTest.cpp` kèm stress test 1.000 thao tác ngẫu nhiên ép rehash (`initialBucketCap = 5`) mới commit. |
+| 13/12 | Nhờ giải thích kỹ cơ chế con trỏ cấp hai `Node**` của `HashTable::find`, lỗi dangling pointer, `double-free` và `Use-After-Free` trong `clear()`. | Tự đọc và vẽ trace lại từng dòng bằng tay (tạo ghi chú ôn tập riêng) để chắc chắn hiểu bản chất trước buổi bảo vệ cá nhân không tài liệu. |
+| 14/12 | Hỏi hướng viết `JsonSerializer.hpp` thuần C++17 (không dùng thư viện ngoài) và thiết kế `OrderDispatchService.hpp` nhận callback để nối với `FefoDispatcher`. | Mình tự xem code `fefodispatcher.hpp` trên nhánh `feat/min-heap` của Huy để đối chiếu đúng luồng `availableQuantity` và `dispatch`. Chạy pass `JsonSerializerTest.cpp` và `OrderDispatchServiceTest.cpp` (kiểm tra kỹ case đơn nhiều món thiếu món thứ 2 không bị trừ dở dang), rồi mở PR trên GitHub. |
+| 15/12 | Nhờ hỗ trợ bổ sung phần `Item` cho `JsonSerializer` và rà soát file `ExpiryIndex.hpp` của Diệu để viết Peer Review D6. | Lúc kiểm tra `core/model/item.hpp` trước đó thấy file bị trống 0 bytes nên đã báo Lĩnh đẩy lên `main`, sau đó mình merge `origin/main`, cập nhật `toJson(const Item&)` và biên dịch lại `g++ -std=c++17 -Wall -Wextra` pass không warning. |
+
+## 2. Phản tư cá nhân
+- **Về quy trình làm việc nhóm & Git:** Trước đồ án này mình mới chỉ quen viết code lẻ 1 file, chưa rành dùng branch trên Git. Trong 2 tuần làm dự án, mình đã quen với việc tách nhánh riêng (`feat/cancellable-queue`, `feat/order-dispatch`), biết xử lý khi kẹt màn hình Vim lúc merge và hiểu rõ tại sao không được push thẳng lên `main` mà phải qua Pull Request để thành viên khác review.
+- **Về tư duy Cấu trúc dữ liệu & C++:** Bài toán hủy đơn trong hàng đợi giúp mình thấy rõ không có cấu trúc dữ liệu đơn lẻ nào giải quyết tốt mọi thao tác. Muốn giữ cả FIFO và hủy theo mã trong `O(1)` thì phải kết hợp hai cấu trúc (Composition) và chấp nhận đánh đổi thêm bộ nhớ con trỏ cùng trách nhiệm giữ kích thước hai bên luôn đồng bộ. Ngoài ra mình cũng rút ra nhiều kinh nghiệm thực tế khi làm việc với con trỏ thô trong C++ (`new`/`delete`, khóa copy bằng `= delete`, và thứ tự giải phóng bộ nhớ để tránh dangling pointer).
+- **Về việc sử dụng AI:** Giai đoạn đầu mình còn hỏi AI khá nhiều về cú pháp và khung sườn, nhưng quá trình làm cho thấy nếu chỉ copy mà không đọc kỹ code của mình lẫn code của bạn trong nhóm thì rất dễ kẹt lỗi lúc ghép bài (như trường hợp `hashtable.hpp` lỗi compile hay `item.hpp` rỗng) và cũng không thể giải thích được khi bảo vệ. Vì vậy mình tập thói quen luôn tự biên dịch với `-Wall -Wextra`, chạy unit test/stress test đầy đủ và tự đọc lại từng dòng code sau mỗi lần sửa.

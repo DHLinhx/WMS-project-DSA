@@ -35,6 +35,21 @@ int main() {
     assert(outJson.find("\"outid\":500") != std::string::npos);
     assert(outJson.find("\"status\":\"completed\"") != std::string::npos);
 
+    Item lowItem{10, "Sua tuoi \"Vinamilk\"", "Thuc pham", "Hop", 25000LL, 5, 10};
+    std::string lowItemJson = JsonSerializer::toJson(lowItem);
+    assert(lowItemJson.find("\"itemid\":10") != std::string::npos);
+    assert(lowItemJson.find("\"itemname\":\"Sua tuoi \\\"Vinamilk\\\"\"") != std::string::npos);
+    assert(lowItemJson.find("\"category\":\"Thuc pham\"") != std::string::npos);
+    assert(lowItemJson.find("\"unit\":\"Hop\"") != std::string::npos);
+    assert(lowItemJson.find("\"price\":25000") != std::string::npos);
+    assert(lowItemJson.find("\"totalcount\":5") != std::string::npos);
+    assert(lowItemJson.find("\"remindthreshold\":10") != std::string::npos);
+    assert(lowItemJson.find("\"isLowStock\":true") != std::string::npos);
+
+    Item normalItem{11, "Gao ST25", "Luong thuc", "Kg", 35000LL, 50, 10};
+    std::string normalItemJson = JsonSerializer::toJson(normalItem);
+    assert(normalItemJson.find("\"isLowStock\":false") != std::string::npos);
+
     std::cout << "[PASS] All JsonSerializer tests passed!" << std::endl;
     std::cout << "Sample Queue JSON: " << qJson << std::endl;
     return 0;
