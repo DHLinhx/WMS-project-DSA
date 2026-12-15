@@ -2,10 +2,20 @@
 #define BENCHMARK_RUNNER_HPP
 
 #include <string>
+#include <vector>
 
-// TODO: Khai báo BenchmarkRunner đo thời gian (ms) ở 2 mốc 10.000 và 100.000 bản ghi:
-// - Bulk Load (CsvStorage)
-// - MC1: NaiveBaseline O(n) vs BinarySearch O(log n) vs HashTable O(1)
-// - MC2: NaiveBaseline O(n) vs BinarySearch/ExpiryIndex/MinHeap
+struct BenchmarkRow {
+  int scale;
+  std::string task;
+  double naiveMs;
+  double dsaMs;
+  double speedUp;
+};
+
+class BenchmarkRunner {
+public:
+  std::vector<BenchmarkRow> runScale(int scale);
+  void runAllAndExport(const std::string &csvPath);
+};
 
 #endif
