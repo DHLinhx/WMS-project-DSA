@@ -30,6 +30,6 @@
 ## Q4. Kiểm chứng
 Toàn bộ code đã biên dịch bằng `g++ -std=c++17 -Wall -Wextra` không cảnh báo và pass 100% qua 4 bộ test tự động:
 - `tests/ds/DoublyLinkedListTest.cpp`: kiểm tra xóa giữa, cuối, phần tử duy nhất và ngoại lệ khi rỗng.
-- `tests/ds/CancellableQueueTest.cpp`: kiểm tra hủy đầu/giữa/cuối/rỗng/ID trùng/ID không tồn tại và Random Stress Test 1.000 thao tác với `initialBucketCap = 5` (ép `HashTable` rehash nhiều lần), đối chiếu từng bước với `std::vector` và luôn assert `isConsistent()`.
+- `tests/ds/CancellableQueueTest.cpp`: kiểm tra hủy đầu/giữa/cuối/rỗng/ID trùng/ID không tồn tại và Random Stress Test 1.000 thao tác với `initialBucketCap = 5` (ép `HashTable` rehash nhiều lần), đối chiếu từng bước với mảng tuyến tính baseline (thuần DSA, không dùng `std::vector`) và luôn assert `isConsistent()`.
 - `tests/service/OrderDispatchServiceTest.cpp`: kiểm tra chặn đơn sai, hủy `O(1)` và kiểm chứng đơn nhiều món thiếu hàng không bị trừ dở dang.
 - `tests/api/JsonSerializerTest.cpp`: kiểm tra `escape()` ký tự đặc biệt và serialize đầy đủ các model (bao gồm `Item` và `CancellableQueue`).

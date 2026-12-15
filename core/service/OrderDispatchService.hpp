@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <string>
-#include <vector>
 
 #include "../ds/CancellableQueue.hpp"
 #include "../model/applyorder.hpp"
@@ -18,8 +17,8 @@ struct DispatchResult {
 class OrderDispatchService {
 private:
     CancellableQueue<int, ApplyOrder> pendingQueue_;
-    std::vector<ApplyOrder> processedOrders_;
-    std::vector<OutOrder> outOrders_;
+    DoublyLinkedList<ApplyOrder> processedOrders_;
+    DoublyLinkedList<OutOrder> outOrders_;
     int nextOutId_ = 1;
 
 public:
@@ -53,7 +52,7 @@ public:
             return false;
         }
 
-        processedOrders_.push_back(cancelledOrder);
+        processedOrders_.pushBack(cancelledOrder);
         return true;
     }
 
@@ -70,7 +69,7 @@ public:
         for (const auto& item : order.items) {
             if (!canFulfill(item.itemid, item.requestedcount, outDate)) {
                 order.status = ApplyOrderStatus::rejected;
-                processedOrders_.push_back(order);
+                processedOrders_.pushBack(order);
                 res.success = false;
                 res.applyOrder = order;
                 res.message = "Khong du ton kho cho itemId=" + std::to_string(item.itemid);
@@ -85,15 +84,15 @@ public:
         out.status = OutOrderStatus::completed;
 
         for (const auto& item : order.items) {
-            std::vector<AllocatedBatch> allocated = allocateItem(item.itemid, item.requestedcount, outDate);
+            auto allocated = allocateItem(item.itemid, item.requestedcount, outDate);
             for (const auto& ab : allocated) {
                 out.allocatedbatches.push_back(ab);
             }
         }
 
         order.status = ApplyOrderStatus::dispatched;
-        processedOrders_.push_back(order);
-        outOrders_.push_back(out);
+        processedOrders_.pushBack(order);
+        outOrders_.pushBack(out);
 
         res.success = true;
         res.message = "OK";
@@ -103,8 +102,8 @@ public:
     }
 
     const CancellableQueue<int, ApplyOrder>& getPendingQueue() const { return pendingQueue_; }
-    const std::vector<ApplyOrder>& getProcessedOrders() const { return processedOrders_; }
-    const std::vector<OutOrder>& getOutOrders() const { return outOrders_; }
+    const DoublyLinkedList<ApplyOrder>& getProcessedOrders() const { return processedOrders_; }
+    const DoublyLinkedList<OutOrder>& getOutOrders() const { return outOrders_; }
     const ApplyOrder* findPendingOrder(int applyId) const { return pendingQueue_.findById(applyId); }
     std::size_t pendingCount() const { return pendingQueue_.size(); }
 };
