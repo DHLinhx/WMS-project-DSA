@@ -1,16 +1,23 @@
-# D1 – Đọc hiểu đề bài (Cá nhân) – Huy
+# BÀI ĐỌC - HIỂU CÁ NHÂN (D1)
 
-**Họ tên:** Trần Gia Huy  
-**Đề tài nhóm:** Hệ thống Quản lý Kho & Xử lý Đơn hàng (`wms-dsa-project`) – C++
+**Chủ đề:** Hệ thống Kho hàng & Xử lý đơn hàng TMĐT  
+**Sinh viên:** Trần Gia Huy — **MSSV:** 25162045
 
-## 1. Hiểu bài toán chung
-Hệ thống quản lý kho gồm nhiều vật tư (`Item`), mỗi vật tư có nhiều lô hàng (`Batch`) với hạn sử dụng (`expirydate`) và số lượng khả dụng (`allowcount`) riêng. Khi có đơn xuất kho, hệ thống cần tra cứu nhanh theo mã, xuất ưu tiên các lô hết hạn sớm nhất (FEFO), lọc cảnh báo lô sắp hết hạn trong khoảng ngày, hỗ trợ hủy đơn và đảm bảo chạy tốt khi dữ liệu tăng từ 10.000 lên 100.000 bản ghi.
+## 1. Hiểu cơ bản về hệ thống
+Trong thương mại điện tử, khách đặt hàng trên nhiều kênh (website, Shopee, Lazada, TikTok Shop...) nhưng hàng hóa thực tế nằm ở kho. Hệ thống kho và xử lý đơn hàng đóng vai trò "cầu nối": nắm rõ kho đang có gì, tiếp nhận đơn từ các kênh, rồi điều phối để hàng được lấy, đóng gói và giao đến tay khách đúng hạn.
 
-## 2. Phần việc em phụ trách – MC2 (Ưu tiên) & Sắp xếp
-- **Yêu cầu nghiệp vụ:** Khi xuất hàng phải luôn lấy từ lô có hạn sử dụng sớm nhất trước (FEFO) để tránh hàng quá hạn; đồng thời hỗ trợ tìm nhanh các vật tư có tổng tồn kho thấp nhất (`totalCount`) để cảnh báo nhập thêm.
-- **Hướng giải quyết:**
-  - Tự cài `MinHeap` bằng mảng động (không dùng `std::priority_queue`), hỗ trợ truyền comparator để dùng chung cho 2 tiêu chí (`expirydate` và `totalCount`), đảm bảo `peek()` O(1), `push()`/`pop()` O(log n).
-  - Cài `FefoDispatcher` lặp `peek`/`pop` trên `MinHeap` để trừ `allowcount` từng lô theo đúng thứ tự hết hạn.
-  - Tự cài `MergeSort` / `QuickSort` (Tuần 2) cho báo cáo sắp xếp và chuẩn bị dữ liệu bulk load.
-- **Trường hợp biên cần xử lý:** heap rỗng, heap có 1 phần tử, nhiều lô trùng ngày hết hạn (phá hòa theo `batchid`), số lượng yêu cầu ≤ 0, không đủ tồn kho (rollback, không trừ dở dang), lô có `allowcount = 0` hoặc đã quá hạn.
-- **Đề xuất thống nhất với nhóm:** Khi xuất vượt tổng tồn hợp lệ thì từ chối cả đơn (all-or-nothing) thay vì xuất một phần để dữ liệu nhất quán và dễ kiểm thử.
+Mục tiêu chính là mọi con số tồn kho luôn chính xác và cập nhật tức thời, nhờ đó tránh bán vượt tồn, giao hàng nhanh và giảm chi phí nhân công, lưu kho, vận chuyển.
+
+## 2. Luồng xử lý cơ bản
+Một đơn hàng đi qua chuỗi bước: **nhập kho → cất hàng → nhận đơn → lấy hàng → đóng gói → giao vận → hoàn trả (nếu có)**. Mỗi bước đều làm thay đổi dữ liệu tồn kho, vì vậy hệ thống phải ghi nhận ngay để các bước sau và các sàn bán hàng luôn thấy số liệu đúng.
+
+## 3. Các thành phần chính
+- **Quản lý kho:** hàng được gắn mã SKU, mã vạch và vị trí (khu – kệ – ô). Với hàng có hạn dùng, hệ thống xuất theo FIFO (nhập trước xuất trước) hoặc FEFO (hết hạn trước xuất trước).
+- **Quản lý tồn kho:** phân biệt tồn thực tế, tồn đã giữ chỗ cho đơn và tồn khả dụng (= thực tế – giữ chỗ). Chỉ tồn khả dụng mới được đẩy lên sàn; có cảnh báo khi xuống dưới mức tối thiểu.
+- **Quản lý đơn hàng:** gom đơn về một nơi, lọc đơn trùng hoặc lỗi, chọn kho xuất hàng phù hợp, rồi theo dõi trạng thái từ "mới" đến "đã giao" hoặc "hoàn".
+- **Lấy hàng & đóng gói:** tạo danh sách lấy hàng, quét mã vạch để đối chiếu, sau đó kết nối đơn vị vận chuyển để lấy mã vận đơn.
+
+## 4. Những bài toán thuật toán thường gặp
+- **Tối ưu lấy hàng:** gom nhiều đơn gần vị trí nhau vào một lượt và tìm đường đi ngắn nhất giữa các kệ, giúp nhân viên đi bộ ít hơn.
+- **Phân bổ đơn:** chọn kho còn đủ hàng, gần khách hoặc có phí ship thấp nhất; nếu cần thì tách đơn giữa nhiều kho.
+- **Dự báo nhập hàng:** dựa trên lịch sử bán để ước lượng nhu cầu, từ đó tính thời điểm và số lượng nên nhập.
