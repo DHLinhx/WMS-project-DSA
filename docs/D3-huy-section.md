@@ -29,4 +29,4 @@
 
 - **Q1–Q2:** Hệ thống cần sắp xếp danh sách lô/vật tư theo nhiều tiêu chí (hạn dùng, tồn kho, mã) ở quy mô 10k–100k bản ghi nên bắt buộc dùng nhóm thuật toán O(n log n).
 - **Q3 – Phương án bị loại:** Bubble/Selection/Insertion Sort toàn bộ tốn O(n²); `std::sort` không dùng vì tự cài theo Mục 6.3.
-- **Q4 – Tối ưu & đánh đổi:** `quickSort` dùng chọn pivot *median-of-three* + phân hoạch 3 nhánh (Dutch National Flag) để tránh rơi vào O(n²) khi dữ liệu từ CSV đã sắp sẵn hoặc có nhiều khóa trùng; đệ quy vào nửa nhỏ hơn giữ độ sâu stack O(log n); chuyển sang Insertion Sort khi đoạn con ≤ 16 phần tử. `mergeSort` bỏ qua bước trộn nếu hai nửa đã nối tiếp đúng thứ tự.
+- **Q4 – Tối ưu & đánh đổi:** `quickSort` chọn pivot ở vị trí giữa `mid = left + (right - left) / 2` kết hợp phân hoạch 2 con trỏ (`i`, `j`) để tránh rơi vào trường hợp xấu O(n²) khi dữ liệu từ CSV đã sắp sẵn, sắp ngược hoặc có nhiều khóa trùng. `mergeSort` cấp phát 1 mảng tạm `temp` dùng chung xuyên suốt quá trình đệ quy để giảm cấp phát động lặp lại, đồng thời giữ tính ổn định nhờ chỉ lấy phần tử bên phải khi nó nhỏ hơn hẳn bên trái.

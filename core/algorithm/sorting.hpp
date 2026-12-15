@@ -3,166 +3,90 @@
 
 #include <cstddef>
 #include <functional>
-#include <iterator>
 #include <utility>
 #include <vector>
 
-namespace sorting_detail {
+// --- MergeSort (on dinh, O(n log n) moi truong hop) ---
 
-constexpr std::ptrdiff_t kInsertionCutoff = 16;
+template <typename T, typename Cmp>
+void mergeRange(std::vector<T>& arr, int left, int mid, int right,
+                std::vector<T>& temp, Cmp& cmp) {
+    int i = left;
+    int j = mid + 1;
+    int k = left;
 
-template <typename It, typename Cmp>
-void insertionSort(It first, It last, Cmp& cmp) {
-    if (last - first < 2) return;
-    for (It i = first + 1; i != last; ++i) {
-        auto value = std::move(*i);
-        It j = i;
-        while (j != first && cmp(value, *(j - 1))) {
-            *j = std::move(*(j - 1));
+    while (i <= mid && j <= right) {
+        // Chi lay ben phai khi nho hon han ben trai de giu on dinh
+        if (cmp(arr[j], arr[i])) {
+            temp[k++] = std::move(arr[j++]);
+        } else {
+            temp[k++] = std::move(arr[i++]);
+        }
+    }
+    while (i <= mid) temp[k++] = std::move(arr[i++]);
+    while (j <= right) temp[k++] = std::move(arr[j++]);
+
+    for (int idx = left; idx <= right; ++idx) {
+        arr[idx] = std::move(temp[idx]);
+    }
+}
+
+template <typename T, typename Cmp>
+void mergeSortRec(std::vector<T>& arr, int left, int right,
+                  std::vector<T>& temp, Cmp& cmp) {
+    if (left >= right) return;
+    int mid = left + (right - left) / 2;
+    mergeSortRec(arr, left, mid, temp, cmp);
+    mergeSortRec(arr, mid + 1, right, temp, cmp);
+    mergeRange(arr, left, mid, right, temp, cmp);
+}
+
+template <typename T, typename Cmp = std::less<T>>
+void mergeSort(std::vector<T>& arr, Cmp cmp = Cmp()) {
+    if (arr.size() < 2) return;
+    std::vector<T> temp(arr.size());
+    mergeSortRec(arr, 0, static_cast<int>(arr.size()) - 1, temp, cmp);
+}
+
+// --- QuickSort (tai cho, O(n log n) trung binh, khong on dinh) ---
+
+template <typename T, typename Cmp>
+void quickSortRec(std::vector<T>& arr, int left, int right, Cmp& cmp) {
+    if (left >= right) return;
+
+    // Chon pivot o giua de tranh O(n^2) khi mang da sap san
+    T pivot = arr[left + (right - left) / 2];
+    int i = left;
+    int j = right;
+
+    while (i <= j) {
+        while (cmp(arr[i], pivot)) ++i;
+        while (cmp(pivot, arr[j])) --j;
+        if (i <= j) {
+            std::swap(arr[i], arr[j]);
+            ++i;
             --j;
         }
-        *j = std::move(value);
     }
-}
 
-template <typename It, typename T, typename Cmp>
-void mergeRange(It first, It mid, It last, std::vector<T>& buffer, Cmp& cmp) {
-    buffer.clear();
-    It i = first;
-    It j = mid;
-    while (i != mid && j != last) {
-        // Chi lay ben phai khi nho hon han ben trai de giu tinh on dinh (stable)
-        if (cmp(*j, *i)) {
-            buffer.push_back(std::move(*j));
-            ++j;
-        } else {
-            buffer.push_back(std::move(*i));
-            ++i;
-        }
-    }
-    for (; i != mid; ++i) buffer.push_back(std::move(*i));
-    for (; j != last; ++j) buffer.push_back(std::move(*j));
-
-    It out = first;
-    for (auto& v : buffer) {
-        *out++ = std::move(v);
-    }
-}
-
-template <typename It, typename T, typename Cmp>
-void mergeSortRec(It first, It last, std::vector<T>& buffer, Cmp& cmp) {
-    std::ptrdiff_t n = last - first;
-    if (n <= kInsertionCutoff) {
-        insertionSort(first, last, cmp);
-        return;
-    }
-    It mid = first + n / 2;
-    mergeSortRec(first, mid, buffer, cmp);
-    mergeSortRec(mid, last, buffer, cmp);
-    if (!cmp(*mid, *(mid - 1))) return;
-    mergeRange(first, mid, last, buffer, cmp);
-}
-
-// Chon pivot bang median-of-three va dua ve *first
-template <typename It, typename Cmp>
-void medianOfThreeToFront(It first, It last, Cmp& cmp) {
-    using std::swap;
-    It mid = first + (last - first) / 2;
-    It back = last - 1;
-    if (cmp(*mid, *first)) swap(*mid, *first);
-    if (cmp(*back, *first)) swap(*back, *first);
-    if (cmp(*back, *mid)) swap(*back, *mid);
-    swap(*first, *mid);
-}
-
-template <typename It, typename Cmp>
-void quickSortRec(It first, It last, Cmp& cmp) {
-    using std::swap;
-    while (last - first > kInsertionCutoff) {
-        medianOfThreeToFront(first, last, cmp);
-        auto pivot = *first;
-
-        // Phan hoach 3 nhanh: [first, lt) < pivot | [lt, gt) == pivot | [gt, last) > pivot
-        It lt = first;
-        It i = first;
-        It gt = last;
-        while (i != gt) {
-            if (cmp(*i, pivot)) {
-                swap(*lt, *i);
-                ++lt;
-                ++i;
-            } else if (cmp(pivot, *i)) {
-                --gt;
-                swap(*i, *gt);
-            } else {
-                ++i;
-            }
-        }
-
-        if (lt - first < last - gt) {
-            quickSortRec(first, lt, cmp);
-            first = gt;
-        } else {
-            quickSortRec(gt, last, cmp);
-            last = lt;
-        }
-    }
-    insertionSort(first, last, cmp);
-}
-
-}  // namespace sorting_detail
-
-// MergeSort: O(n log n) moi truong hop, on dinh (stable), ton O(n) bo nho phu
-template <typename RandomIt, typename Cmp>
-void mergeSort(RandomIt first, RandomIt last, Cmp cmp) {
-    using T = typename std::iterator_traits<RandomIt>::value_type;
-    if (last - first < 2) return;
-    std::vector<T> buffer;
-    buffer.reserve(static_cast<std::size_t>(last - first));
-    sorting_detail::mergeSortRec(first, last, buffer, cmp);
-}
-
-template <typename RandomIt>
-void mergeSort(RandomIt first, RandomIt last) {
-    using T = typename std::iterator_traits<RandomIt>::value_type;
-    mergeSort(first, last, std::less<T>());
+    if (left < j) quickSortRec(arr, left, j, cmp);
+    if (i < right) quickSortRec(arr, i, right, cmp);
 }
 
 template <typename T, typename Cmp = std::less<T>>
-void mergeSort(std::vector<T>& v, Cmp cmp = Cmp()) {
-    mergeSort(v.begin(), v.end(), cmp);
+void quickSort(std::vector<T>& arr, Cmp cmp = Cmp()) {
+    if (arr.size() < 2) return;
+    quickSortRec(arr, 0, static_cast<int>(arr.size()) - 1, cmp);
 }
 
-// QuickSort: O(n log n) trung binh, tai cho, khong on dinh
-template <typename RandomIt, typename Cmp>
-void quickSort(RandomIt first, RandomIt last, Cmp cmp) {
-    if (last - first < 2) return;
-    sorting_detail::quickSortRec(first, last, cmp);
-}
-
-template <typename RandomIt>
-void quickSort(RandomIt first, RandomIt last) {
-    using T = typename std::iterator_traits<RandomIt>::value_type;
-    quickSort(first, last, std::less<T>());
-}
+// --- Kiem tra mang da sap xep ---
 
 template <typename T, typename Cmp = std::less<T>>
-void quickSort(std::vector<T>& v, Cmp cmp = Cmp()) {
-    quickSort(v.begin(), v.end(), cmp);
-}
-
-template <typename RandomIt, typename Cmp>
-bool isSorted(RandomIt first, RandomIt last, Cmp cmp) {
-    if (last - first < 2) return true;
-    for (RandomIt i = first + 1; i != last; ++i) {
-        if (cmp(*i, *(i - 1))) return false;
+bool isSorted(const std::vector<T>& arr, Cmp cmp = Cmp()) {
+    for (std::size_t i = 1; i < arr.size(); ++i) {
+        if (cmp(arr[i], arr[i - 1])) return false;
     }
     return true;
-}
-
-template <typename T, typename Cmp = std::less<T>>
-bool isSorted(const std::vector<T>& v, Cmp cmp = Cmp()) {
-    return isSorted(v.begin(), v.end(), cmp);
 }
 
 #endif

@@ -16,6 +16,6 @@
 - **Lỗi phát hiện & xử lý khi ghép với repo nhóm:** lệch kiểu `expirydate` (`string` → `int YYYYMMDD`) và tên trường viết thường trong `batch.hpp`.
 
 ## 3. Bài phản tư cá nhân _(Huy tự bổ sung thêm bằng lời của mình trước Ngày 14)_
-- **Điều học được:** Cách biểu diễn cây nhị phân hoàn chỉnh bằng mảng động (`parent`, `left`, `right`), cách chọn comparator phá hòa (`expirydate` rồi `batchid`), và lý do cần median-of-three + phân hoạch 3 nhánh trong QuickSort để không bị O(n²).
+- **Điều học được:** Cách biểu diễn cây nhị phân hoàn chỉnh bằng mảng động (`parent`, `left`, `right`), cách chọn comparator phá hòa (`expirydate` rồi `batchid`), và lý do chọn pivot ở giữa kết hợp phân hoạch 2 con trỏ trong QuickSort để tránh rơi vào O(n²).
 - **Khó khăn gặp phải:** Làm quen quy trình Git nhánh riêng (`feat/min-heap`, `feat/sorting-tests`) và đồng bộ tên biến/kiểu dữ liệu với model của trưởng nhóm.
 - **Nếu làm lại sẽ cải thiện gì:** Chốt sớm tên trường và kiểu dữ liệu của `model/` trước khi viết bản nháp đầu tiên.
