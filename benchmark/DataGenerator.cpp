@@ -4,13 +4,12 @@ using namespace std;
 
 WarehouseData DataGenerator::generate(int scale, int seed) {
   WarehouseData data;
-  mt19937 rng(seed); // bộ sinh số ngẫu nhiên theo seed cố định
+  mt19937 rng(seed);
 
   string prefixes[4] = {"Thuoc", "Khau trang", "Bong bang", "Dung dich"};
   string categories[4] = {"Thuoc", "Vat tu", "Vat tu", "Dung dich"};
   string units[4] = {"Hop", "Hop", "Goi", "Chai"};
 
-  // 1. Sinh scale vật tư (itemid từ 1 đến scale)
   for (int i = 1; i <= scale; i++) {
     Item it;
     it.itemid = i;
@@ -40,7 +39,7 @@ WarehouseData DataGenerator::generate(int scale, int seed) {
     data.items[owner].totalcount += b.allowcount;
     data.batches.push_back(b);
   }
-  // 3. Sinh scale / 5 đơn hàng (applyOrders)
+
   string requesters[4] = {"KHOA-NOI", "KHOA-NGOAI", "KHOA-CAP-CUU", "KHOA-NHI"};
   int orderCount = (scale >= 5) ? (scale / 5) : 1;
 
@@ -60,7 +59,7 @@ WarehouseData DataGenerator::generate(int scale, int seed) {
     else
       o.status = ApplyOrderStatus::rejected;
 
-    int lines = 1 + (int)(rng() % 3); // 1 -> 3 món hàng mỗi đơn
+    int lines = 1 + (int)(rng() % 3);
     for (int j = 0; j < lines; j++) {
       ApplyOrderItem ai;
       ai.itemid = 1 + (int)(rng() % scale);
