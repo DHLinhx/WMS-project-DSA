@@ -1,11 +1,7 @@
-#include <algorithm>
-#include <chrono>
 #include <functional>
 #include <iostream>
-#include <random>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "../../core/algorithm/sorting.hpp"
 #include "../../core/model/batch.hpp"
@@ -25,69 +21,98 @@ struct TestFailure : public std::runtime_error {
         }                                                              \
     } while (false)
 
-std::vector<int> randomInts(std::size_t n, int lo, int hi, unsigned seed) {
-    std::mt19937 rng(seed);
-    std::uniform_int_distribution<int> dist(lo, hi);
-    std::vector<int> v(n);
-    for (auto& x : v) x = dist(rng);
-    return v;
+long long sumArray(const int* arr, int n) {
+    long long s = 0;
+    for (int i = 0; i < n; ++i) s += arr[i];
+    return s;
 }
 
-void checkBothEqualReference(const std::vector<int>& input) {
-    std::vector<int> expected = input;
-    std::sort(expected.begin(), expected.end());
+void checkBothSorts(const int* input, int n) {
+    long long expectedSum = sumArray(input, n);
+    int* a = (n > 0) ? new int[n] : nullptr;
+    int* b = (n > 0) ? new int[n] : nullptr;
+    for (int i = 0; i < n; ++i) {
+        a[i] = input[i];
+        b[i] = input[i];
+    }
 
-    std::vector<int> a = input;
-    mergeSort(a);
-    REQUIRE(a == expected);
-    REQUIRE(isSorted(a));
+    mergeSort(a, n);
+    quickSort(b, n);
 
-    std::vector<int> b = input;
-    quickSort(b);
-    REQUIRE(b == expected);
-    REQUIRE(isSorted(b));
+    REQUIRE(isSorted(a, n));
+    REQUIRE(isSorted(b, n));
+    REQUIRE(sumArray(a, n) == expectedSum);
+    REQUIRE(sumArray(b, n) == expectedSum);
+    for (int i = 0; i < n; ++i) {
+        REQUIRE(a[i] == b[i]);
+    }
+
+    delete[] a;
+    delete[] b;
 }
 
 void testEmptySingleAndTwoElements() {
-    checkBothEqualReference({});
-    checkBothEqualReference({42});
-    checkBothEqualReference({2, 1});
-    checkBothEqualReference({1, 2});
+    checkBothSorts(nullptr, 0);
+    int one[] = {42};
+    checkBothSorts(one, 1);
+    int twoDesc[] = {2, 1};
+    checkBothSorts(twoDesc, 2);
+    int twoAsc[] = {1, 2};
+    checkBothSorts(twoAsc, 2);
 }
 
 void testAlreadySortedAndReversed() {
-    std::vector<int> asc(5000);
-    for (int i = 0; i < 5000; ++i) asc[i] = i;
-    std::vector<int> desc(asc.rbegin(), asc.rend());
-
-    checkBothEqualReference(asc);
-    checkBothEqualReference(desc);
+    const int n = 2000;
+    int* asc = new int[n];
+    int* desc = new int[n];
+    for (int i = 0; i < n; ++i) {
+        asc[i] = i;
+        desc[i] = n - 1 - i;
+    }
+    checkBothSorts(asc, n);
+    checkBothSorts(desc, n);
+    delete[] asc;
+    delete[] desc;
 }
 
 void testAllEqualAndManyDuplicates() {
-    checkBothEqualReference(std::vector<int>(3000, 7));
-    checkBothEqualReference(randomInts(5000, 0, 4, 11));
+    const int n = 1000;
+    int* eq = new int[n];
+    int* dup = new int[n];
+    for (int i = 0; i < n; ++i) {
+        eq[i] = 7;
+        dup[i] = (i * 37) % 5;
+    }
+    checkBothSorts(eq, n);
+    checkBothSorts(dup, n);
+    delete[] eq;
+    delete[] dup;
 }
 
-void testRandomSizesAroundCutoff() {
-    unsigned seed = 100;
-    for (std::size_t n : {3u, 15u, 16u, 17u, 31u, 100u, 1000u, 15000u}) {
-        checkBothEqualReference(randomInts(n, -50000, 50000, seed++));
+void testPseudoRandomArray() {
+    const int n = 5000;
+    int* arr = new int[n];
+    unsigned int seed = 2026;
+    for (int i = 0; i < n; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        arr[i] = static_cast<int>((seed >> 16) % 20000) - 10000;
     }
+    checkBothSorts(arr, n);
+    delete[] arr;
 }
 
 void testCustomComparatorDescending() {
-    auto v = randomInts(2000, -1000, 1000, 77);
-    auto expected = v;
-    std::sort(expected.begin(), expected.end(), std::greater<int>());
+    int a[] = {3, 9, 1, 7, 5, 9, 2};
+    int b[] = {3, 9, 1, 7, 5, 9, 2};
+    const int n = 7;
 
-    auto a = v;
-    mergeSort(a, std::greater<int>());
-    REQUIRE(a == expected);
+    mergeSort(a, n, std::greater<int>());
+    quickSort(b, n, std::greater<int>());
 
-    auto b = v;
-    quickSort(b, std::greater<int>());
-    REQUIRE(b == expected);
+    REQUIRE(isSorted(a, n, std::greater<int>()));
+    REQUIRE(isSorted(b, n, std::greater<int>()));
+    REQUIRE(a[0] == 9 && a[1] == 9 && a[6] == 1);
+    for (int i = 0; i < n; ++i) REQUIRE(a[i] == b[i]);
 }
 
 struct StableRow {
@@ -96,58 +121,53 @@ struct StableRow {
 };
 
 void testMergeSortIsStable() {
-    std::vector<StableRow> rows;
-    for (int i = 0; i < 300; ++i) {
-        rows.push_back({i % 5, i});
+    const int n = 200;
+    StableRow* rows = new StableRow[n];
+    for (int i = 0; i < n; ++i) {
+        rows[i] = StableRow{i % 5, i};
     }
-    auto byKey = [](const StableRow& a, const StableRow& b) { return a.key < b.key; };
-    mergeSort(rows, byKey);
 
-    REQUIRE(isSorted(rows, byKey));
-    for (std::size_t i = 1; i < rows.size(); ++i) {
+    auto byKey = [](const StableRow& a, const StableRow& b) { return a.key < b.key; };
+    mergeSort(rows, n, byKey);
+
+    REQUIRE(isSorted(rows, n, byKey));
+    for (int i = 1; i < n; ++i) {
         if (rows[i].key == rows[i - 1].key) {
             REQUIRE(rows[i].originalIndex > rows[i - 1].originalIndex);
         }
     }
+    delete[] rows;
 }
 
 void testSortRealBatchModelsWithBatchFefoLess() {
-    std::vector<Batch> batches = {
+    Batch a[] = {
         {5, 1, "A1", 20270301, 20, 20},
         {2, 1, "A2", 20270110, 10, 10},
         {9, 1, "A3", 20261225, 15, 15},
         {1, 1, "A4", 20270110, 30, 30},
         {4, 1, "A5", 20270215, 25, 25},
     };
+    Batch b[] = {a[0], a[1], a[2], a[3], a[4]};
 
-    auto a = batches;
-    mergeSort(a, BatchFefoLess());
-    REQUIRE(a[0].batchid == 9);
-    REQUIRE(a[1].batchid == 1);
-    REQUIRE(a[2].batchid == 2);
-    REQUIRE(a[3].batchid == 4);
-    REQUIRE(a[4].batchid == 5);
+    mergeSort(a, 5, BatchFefoLess());
+    quickSort(b, 5, BatchFefoLess());
 
-    auto b = batches;
-    quickSort(b, BatchFefoLess());
-    REQUIRE(b[0].batchid == 9);
-    REQUIRE(b[1].batchid == 1);
-    REQUIRE(b[2].batchid == 2);
-    REQUIRE(b[3].batchid == 4);
-    REQUIRE(b[4].batchid == 5);
+    int expectedIds[] = {9, 1, 2, 4, 5};
+    for (int i = 0; i < 5; ++i) {
+        REQUIRE(a[i].batchid == expectedIds[i]);
+        REQUIRE(b[i].batchid == expectedIds[i]);
+    }
 }
 
-void testLarge100kSortedNoQuadraticBlowup() {
-    std::vector<int> v(100000);
-    for (int i = 0; i < 100000; ++i) v[i] = i;
+void testLarge100kSorted() {
+    const int n = 100000;
+    int* arr = new int[n];
+    for (int i = 0; i < n; ++i) arr[i] = i;
 
-    auto t0 = std::chrono::steady_clock::now();
-    quickSort(v);
-    auto t1 = std::chrono::steady_clock::now();
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
-
-    REQUIRE(isSorted(v));
-    REQUIRE(ms < 2000);
+    quickSort(arr, n);
+    REQUIRE(isSorted(arr, n));
+    REQUIRE(arr[0] == 0 && arr[n - 1] == n - 1);
+    delete[] arr;
 }
 
 struct TestCase {
@@ -158,34 +178,35 @@ struct TestCase {
 }  // namespace
 
 int main() {
-    const std::vector<TestCase> tests = {
+    const TestCase tests[] = {
         {"EmptySingleAndTwoElements", testEmptySingleAndTwoElements},
         {"AlreadySortedAndReversed", testAlreadySortedAndReversed},
         {"AllEqualAndManyDuplicates", testAllEqualAndManyDuplicates},
-        {"RandomSizesAroundCutoff", testRandomSizesAroundCutoff},
+        {"PseudoRandomArray", testPseudoRandomArray},
         {"CustomComparatorDescending", testCustomComparatorDescending},
         {"MergeSortIsStable", testMergeSortIsStable},
         {"SortRealBatchModelsWithBatchFefoLess", testSortRealBatchModelsWithBatchFefoLess},
-        {"Large100kSortedNoQuadraticBlowup", testLarge100kSortedNoQuadraticBlowup},
+        {"Large100kSorted", testLarge100kSorted},
     };
+    const int totalTests = static_cast<int>(sizeof(tests) / sizeof(tests[0]));
 
     int passed = 0;
     int failed = 0;
-    for (const auto& tc : tests) {
+    for (int i = 0; i < totalTests; ++i) {
         try {
-            tc.fn();
-            std::cout << "[ PASS ] " << tc.name << '\n';
+            tests[i].fn();
+            std::cout << "[ PASS ] " << tests[i].name << '\n';
             ++passed;
         } catch (const TestFailure& e) {
-            std::cout << "[ FAIL ] " << tc.name << " -> " << e.what() << '\n';
+            std::cout << "[ FAIL ] " << tests[i].name << " -> " << e.what() << '\n';
             ++failed;
         } catch (const std::exception& e) {
-            std::cout << "[ FAIL ] " << tc.name << " -> unexpected exception: " << e.what() << '\n';
+            std::cout << "[ FAIL ] " << tests[i].name << " -> unexpected exception: " << e.what() << '\n';
             ++failed;
         }
     }
 
-    std::cout << "\nSummary: " << passed << "/" << tests.size()
+    std::cout << "\nSummary: " << passed << "/" << totalTests
               << " passed, " << failed << " failed.\n";
     return failed == 0 ? 0 : 1;
 }

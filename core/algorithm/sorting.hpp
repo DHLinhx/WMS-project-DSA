@@ -1,22 +1,19 @@
 #ifndef SORTING_HPP
 #define SORTING_HPP
 
-#include <cstddef>
 #include <functional>
 #include <utility>
-#include <vector>
 
 // --- MergeSort (on dinh, O(n log n) moi truong hop) ---
 
 template <typename T, typename Cmp>
-void mergeRange(std::vector<T>& arr, int left, int mid, int right,
-                std::vector<T>& temp, Cmp& cmp) {
+void mergeRange(T* arr, int left, int mid, int right, T* temp, Cmp& cmp) {
     int i = left;
     int j = mid + 1;
     int k = left;
 
     while (i <= mid && j <= right) {
-        // Chi lay ben phai khi nho hon han ben trai de giu on dinh
+        // Chi lay ben phai khi nho hon han ben trai de giu tinh on dinh
         if (cmp(arr[j], arr[i])) {
             temp[k++] = std::move(arr[j++]);
         } else {
@@ -32,8 +29,7 @@ void mergeRange(std::vector<T>& arr, int left, int mid, int right,
 }
 
 template <typename T, typename Cmp>
-void mergeSortRec(std::vector<T>& arr, int left, int right,
-                  std::vector<T>& temp, Cmp& cmp) {
+void mergeSortRec(T* arr, int left, int right, T* temp, Cmp& cmp) {
     if (left >= right) return;
     int mid = left + (right - left) / 2;
     mergeSortRec(arr, left, mid, temp, cmp);
@@ -42,16 +38,17 @@ void mergeSortRec(std::vector<T>& arr, int left, int right,
 }
 
 template <typename T, typename Cmp = std::less<T>>
-void mergeSort(std::vector<T>& arr, Cmp cmp = Cmp()) {
-    if (arr.size() < 2) return;
-    std::vector<T> temp(arr.size());
-    mergeSortRec(arr, 0, static_cast<int>(arr.size()) - 1, temp, cmp);
+void mergeSort(T* arr, int n, Cmp cmp = Cmp()) {
+    if (arr == nullptr || n < 2) return;
+    T* temp = new T[n];
+    mergeSortRec(arr, 0, n - 1, temp, cmp);
+    delete[] temp;
 }
 
 // --- QuickSort (tai cho, O(n log n) trung binh, khong on dinh) ---
 
 template <typename T, typename Cmp>
-void quickSortRec(std::vector<T>& arr, int left, int right, Cmp& cmp) {
+void quickSortRec(T* arr, int left, int right, Cmp& cmp) {
     if (left >= right) return;
 
     // Chon pivot o giua de tranh O(n^2) khi mang da sap san
@@ -74,16 +71,17 @@ void quickSortRec(std::vector<T>& arr, int left, int right, Cmp& cmp) {
 }
 
 template <typename T, typename Cmp = std::less<T>>
-void quickSort(std::vector<T>& arr, Cmp cmp = Cmp()) {
-    if (arr.size() < 2) return;
-    quickSortRec(arr, 0, static_cast<int>(arr.size()) - 1, cmp);
+void quickSort(T* arr, int n, Cmp cmp = Cmp()) {
+    if (arr == nullptr || n < 2) return;
+    quickSortRec(arr, 0, n - 1, cmp);
 }
 
 // --- Kiem tra mang da sap xep ---
 
 template <typename T, typename Cmp = std::less<T>>
-bool isSorted(const std::vector<T>& arr, Cmp cmp = Cmp()) {
-    for (std::size_t i = 1; i < arr.size(); ++i) {
+bool isSorted(const T* arr, int n, Cmp cmp = Cmp()) {
+    if (arr == nullptr || n < 2) return true;
+    for (int i = 1; i < n; ++i) {
         if (cmp(arr[i], arr[i - 1])) return false;
     }
     return true;
