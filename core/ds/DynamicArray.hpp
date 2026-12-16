@@ -4,11 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-// Mảng động tự cài đặt theo Chương 5 (MinBook):
-// - Bộ nhớ liền kề T* với size_ và cap_
-// - Nhân đôi sức chứa (cap_ * 2) khi đầy -> push_back O(1) khấu hao, O(n) trường hợp xấu nhất
-template <typename T>
-class DynamicArray {
+template <typename T> class DynamicArray {
 private:
   T *data_;
   int size_;
@@ -52,9 +48,7 @@ public:
     return *this;
   }
 
-  ~DynamicArray() {
-    delete[] data_;
-  }
+  ~DynamicArray() { delete[] data_; }
 
   void push_back(const T &value) {
     if (size_ == cap_) {
@@ -70,9 +64,7 @@ public:
     size_--;
   }
 
-  void clear() {
-    size_ = 0;
-  }
+  void clear() { size_ = 0; }
 
   int size() const { return size_; }
   int capacity() const { return cap_; }
@@ -91,6 +83,13 @@ public:
     }
     return data_[index];
   }
+
+  T *data() { return data_; }
+  const T *data() const { return data_; }
+  T *begin() { return data_; }
+  T *end() { return data_ + size_; }
+  const T *begin() const { return data_; }
+  const T *end() const { return data_ + size_; }
 };
 
 #endif
