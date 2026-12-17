@@ -18,8 +18,8 @@ struct WarehouseData {
 
 class CsvStorage {
 public:
-  WarehouseData loadAll(std::string dataDir);
-  void saveAll(std::string dataDir, const WarehouseData &data);
+  WarehouseData loadAll(const std::string &dataDir);
+  void saveAll(const std::string &dataDir, const WarehouseData &data);
 };
 
 #endif
