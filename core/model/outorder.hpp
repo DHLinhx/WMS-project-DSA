@@ -2,7 +2,7 @@
 #define OUT_ORDER_HPP
 
 #include <string>
-#include <vector>
+#include "../ds/DynamicArray.hpp"
 
 enum class OutOrderStatus {
     completed, 
@@ -22,7 +22,7 @@ struct OutOrder {
     int applyid = 0;  // FK -> ApplyOrder::applyid
     int outdate = 0;  // Ngày xuất dạng YYYYMMDD
     OutOrderStatus status = OutOrderStatus::completed;
-    std::vector<AllocatedBatch> allocatedbatches;
+    DynamicArray<AllocatedBatch> allocatedbatches;
 };
 
 #endif

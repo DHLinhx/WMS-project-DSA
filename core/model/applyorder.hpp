@@ -2,7 +2,7 @@
 #define APPLY_ORDER_HPP
 
 #include <string>
-#include <vector>
+#include "../ds/DynamicArray.hpp"
 
 enum class ApplyOrderStatus {
     pending,    
@@ -20,7 +20,7 @@ struct ApplyOrder {
     int applyid = 0; 
     std::string requesterid;
     ApplyOrderStatus status = ApplyOrderStatus::pending;
-    std::vector<ApplyOrderItem> items;
+    DynamicArray<ApplyOrderItem> items;
     std::string createdat;  //vd:2026-12-09
 };
 
