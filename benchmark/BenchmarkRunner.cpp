@@ -16,168 +16,224 @@
 
 using namespace std;
 
-static double calcMs(chrono::steady_clock::time_point start) {
-  auto end = chrono::steady_clock::now();
+// Dat ten ngan gon cho kieu moc thoi gian
+using TimePoint = chrono::steady_clock::time_point;
+
+// Bien dung de hung ket qua do, tranh trinh bien dich -O2 bo qua vong lap
+static volatile long long gSink = 0;
+
+// Lay thoi diem hien tai
+static TimePoint getTime() {
+  return chrono::steady_clock::now();
+}
+
+// Tinh thoi gian da chay (don vi: mili-giay)
+static double getElapsedMs(TimePoint start) {
+  TimePoint end = chrono::steady_clock::now();
   return chrono::duration<double, milli>(end - start).count();
 }
 
-static double calcSpeedUp(double naiveMs, double dsaMs) {
-  if (dsaMs <= 0.0001)
-    return naiveMs / 0.0001;
-  return naiveMs / dsaMs;
+// Tao 1 dong ket qua benchmark (tu dong tinh he so nhanh hon SpeedUp)
+static BenchmarkRow makeRow(int scale, string task, double naiveMs, double dsaMs) {
+  BenchmarkRow row;
+  row.scale = scale;
+  row.task = task;
+  row.naiveMs = naiveMs;
+  row.dsaMs = dsaMs;
+  if (dsaMs <= 0.0001) {
+    row.speedUp = naiveMs / 0.0001;
+  } else {
+    row.speedUp = naiveMs / dsaMs;
+  }
+  return row;
 }
 
-vector<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
-  DataGenerator gen;
+// Tim vi tri lo co han dung som nhat bang cach duyet thuong O(n)
+static int findEarliestBatch(const DynamicArray<Batch> &batches) {
+  int best = -1;
+  for (int i = 0; i < batches.size(); i++) {
+    if (batches[i].allowcount <= 0) {
+      continue;
+    }
+    if (best == -1) {
+      best = i;
+    } else if (batches[i].expirydate < batches[best].expirydate) {
+      best = i;
+    } else if (batches[i].expirydate == batches[best].expirydate &&
+               batches[i].batchid < batches[best].batchid) {
+      best = i;
+    }
+  }
+  return best;
+}
+
+// Bai 1: Do thoi gian ghi va doc lai toan bo file CSV
+static BenchmarkRow benchCsv(int scale, const WarehouseData &data) {
   CsvStorage storage;
+  string folder = "build/bench_" + to_string(scale);
+  filesystem::create_directories(folder);
+
+  TimePoint start = getTime();
+  storage.saveAll(folder, data);
+  WarehouseData loaded = storage.loadAll(folder);
+  double ms = getElapsedMs(start);
+
+  gSink += loaded.items.size();
+  return makeRow(scale, "BulkLoad_CSV", ms, ms);
+}
+
+// Bai 2 (MC1): Do 1000 lan tim vat tu theo ID (Naive vs BinarySearch vs HashTable)
+static void benchMc1(int scale, const WarehouseData &data,
+                     DynamicArray<BenchmarkRow> &rows) {
   NaiveBaseline naive;
   BinarySearch bs;
-  vector<BenchmarkRow> rows;
 
-  WarehouseData data = gen.generate(scale, 42);
-  volatile long long sink = 0;
-
-  string tmpDir = "build/bench_" + to_string(scale);
-  filesystem::create_directories(tmpDir);
-  auto t0 = chrono::steady_clock::now();
-  storage.saveAll(tmpDir, data);
-  WarehouseData loaded = storage.loadAll(tmpDir);
-  double bulkMs = calcMs(t0);
-  sink += (long long)loaded.items.size();
-  rows.push_back({scale, "BulkLoad_CSV", bulkMs, bulkMs, 1.0});
-
+  // Nap tat ca vat tu vao HashTable
   HashTable<int, Item> ht;
-  for (int i = 0; i < (int)data.items.size(); i++) {
+  for (int i = 0; i < data.items.size(); i++) {
     ht.insert(data.items[i].itemid, data.items[i]);
   }
 
+  // Tao 1000 ma ngau nhien (seed = 123) de 3 cach tim chay tren cung du lieu
   mt19937 rng(123);
-  vector<int> qIds;
+  DynamicArray<int> queryIds;
   for (int i = 0; i < 1000; i++) {
-    qIds.push_back(1 + (int)(rng() % scale));
+    int id = 1 + (int)(rng() % scale);
+    queryIds.push_back(id);
   }
 
-  t0 = chrono::steady_clock::now();
+  // 2a. Tim tuyen tinh O(n)
+  TimePoint start = getTime();
   for (int i = 0; i < 1000; i++) {
-    sink += naive.findItemLinear(data.items, qIds[i]);
+    gSink += naive.findItemLinear(data.items, queryIds[i]);
   }
-  double mc1NaiveMs = calcMs(t0);
+  double naiveMs = getElapsedMs(start);
 
-  t0 = chrono::steady_clock::now();
+  // 2b. Tim nhi phan O(log n)
+  start = getTime();
   for (int i = 0; i < 1000; i++) {
-    sink += bs.findItemById(data.items, qIds[i]);
+    gSink += bs.findItemById(data.items, queryIds[i]);
   }
-  double mc1BsMs = calcMs(t0);
+  double bsMs = getElapsedMs(start);
 
-  t0 = chrono::steady_clock::now();
+  // 2c. Tim bang bam HashTable O(1)
+  start = getTime();
   for (int i = 0; i < 1000; i++) {
-    Item *found = ht.find(qIds[i]);
+    Item *found = ht.find(queryIds[i]);
     if (found != nullptr) {
-      sink += found->itemid;
+      gSink += found->itemid;
     }
   }
-  double mc1HtMs = calcMs(t0);
+  double htMs = getElapsedMs(start);
 
-  rows.push_back({scale, "MC1_BinarySearch_1000q", mc1NaiveMs, mc1BsMs,
-                  calcSpeedUp(mc1NaiveMs, mc1BsMs)});
-  rows.push_back({scale, "MC1_HashTable_1000q", mc1NaiveMs, mc1HtMs,
-                  calcSpeedUp(mc1NaiveMs, mc1HtMs)});
+  rows.push_back(makeRow(scale, "MC1_BinarySearch_1000q", naiveMs, bsMs));
+  rows.push_back(makeRow(scale, "MC1_HashTable_1000q", naiveMs, htMs));
+}
 
+// Bai 3 (MC2): Do 100 lan loc lo can han tu 20261201 den 20270115
+static BenchmarkRow benchExpiry(int scale, const WarehouseData &data) {
+  NaiveBaseline naive;
   ExpiryIndex expiryIndex;
-  for (int i = 0; i < (int)data.batches.size(); i++) {
+  for (int i = 0; i < data.batches.size(); i++) {
     expiryIndex.insert(data.batches[i]);
   }
 
   int fromDate = 20261201;
   int toDate = 20270115;
 
-  t0 = chrono::steady_clock::now();
+  // 3a. Duyet tung lo O(n)
+  TimePoint start = getTime();
   for (int i = 0; i < 100; i++) {
-    vector<Batch> res =
+    DynamicArray<Batch> res =
         naive.filterByExpiryLinear(data.batches, fromDate, toDate);
-    sink += (long long)res.size();
+    gSink += res.size();
   }
-  double mc2RangeNaiveMs = calcMs(t0);
+  double naiveMs = getElapsedMs(start);
 
-  t0 = chrono::steady_clock::now();
+  // 3b. Loc theo khoang bang ExpiryIndex O(log n + K)
+  start = getTime();
   for (int i = 0; i < 100; i++) {
-    vector<Batch> res = expiryIndex.queryRange(fromDate, toDate);
-    sink += (long long)res.size();
+    auto res = expiryIndex.queryRange(fromDate, toDate);
+    gSink += (long long)res.size();
   }
-  double mc2RangeBstMs = calcMs(t0);
+  double bstMs = getElapsedMs(start);
 
-  rows.push_back({scale, "MC2_ExpiryIndex_100q", mc2RangeNaiveMs, mc2RangeBstMs,
-                  calcSpeedUp(mc2RangeNaiveMs, mc2RangeBstMs)});
+  return makeRow(scale, "MC2_ExpiryIndex_100q", naiveMs, bstMs);
+}
 
+// Bai 4 (MC2): Do 200 lan lay lo het han som nhat (FEFO: Naive vs MinHeap)
+static BenchmarkRow benchFefo(int scale, const WarehouseData &data) {
   MinHeap<Batch, BatchFefoLess> fefoHeap;
-  vector<Batch> naiveBatches = data.batches;
-  for (int i = 0; i < (int)data.batches.size(); i++) {
+  DynamicArray<Batch> naiveBatches = data.batches;
+
+  for (int i = 0; i < data.batches.size(); i++) {
     if (data.batches[i].allowcount > 0) {
       fefoHeap.push(data.batches[i]);
     }
   }
 
-  t0 = chrono::steady_clock::now();
+  // 4a. Quet mang tim lo nho nhat 200 lan: O(n) moi lan
+  TimePoint start = getTime();
   for (int step = 0; step < 200; step++) {
-    int best = -1;
-    for (int i = 0; i < (int)naiveBatches.size(); i++) {
-      if (naiveBatches[i].allowcount <= 0)
-        continue;
-      if (best == -1 ||
-          naiveBatches[i].expirydate < naiveBatches[best].expirydate ||
-          (naiveBatches[i].expirydate == naiveBatches[best].expirydate &&
-           naiveBatches[i].batchid < naiveBatches[best].batchid)) {
-        best = i;
-      }
-    }
+    int best = findEarliestBatch(naiveBatches);
     if (best != -1) {
-      sink += naiveBatches[best].batchid;
+      gSink += naiveBatches[best].batchid;
       naiveBatches[best].allowcount = 0;
     }
   }
-  double mc2FefoNaiveMs = calcMs(t0);
+  double naiveMs = getElapsedMs(start);
 
-  t0 = chrono::steady_clock::now();
-  for (int step = 0; step < 200 && !fefoHeap.isEmpty(); step++) {
+  // 4b. Rut dinh MinHeap 200 lan: O(log n) moi lan
+  start = getTime();
+  for (int step = 0; step < 200; step++) {
+    if (fefoHeap.isEmpty()) {
+      break;
+    }
     Batch top = fefoHeap.pop();
-    sink += top.batchid;
+    gSink += top.batchid;
   }
-  double mc2FefoHeapMs = calcMs(t0);
+  double heapMs = getElapsedMs(start);
 
-  rows.push_back({scale, "MC2_MinHeap_FEFO_200pop", mc2FefoNaiveMs,
-                  mc2FefoHeapMs, calcSpeedUp(mc2FefoNaiveMs, mc2FefoHeapMs)});
+  return makeRow(scale, "MC2_MinHeap_FEFO_200pop", naiveMs, heapMs);
+}
 
-  (void)sink;
+// Chay du 4 bai do tren 1 moc quy mo (10.000 hoac 100.000)
+DynamicArray<BenchmarkRow> BenchmarkRunner::runScale(int scale) {
+  DataGenerator gen;
+  WarehouseData data = gen.generate(scale, 42);
+
+  DynamicArray<BenchmarkRow> rows;
+  rows.push_back(benchCsv(scale, data));
+  benchMc1(scale, data, rows);
+  rows.push_back(benchExpiry(scale, data));
+  rows.push_back(benchFefo(scale, data));
   return rows;
 }
 
+// Chay ca 2 moc 10k & 100k, in ra man hinh va ghi file CSV
 void BenchmarkRunner::runAllAndExport(const string &csvPath) {
-  vector<BenchmarkRow> allRows;
-  vector<BenchmarkRow> r10 = runScale(10000);
-  vector<BenchmarkRow> r100 = runScale(100000);
+  DynamicArray<BenchmarkRow> allRows;
+  DynamicArray<BenchmarkRow> r10 = runScale(10000);
+  DynamicArray<BenchmarkRow> r100 = runScale(100000);
 
-  for (int i = 0; i < (int)r10.size(); i++) {
+  for (int i = 0; i < r10.size(); i++) {
     allRows.push_back(r10[i]);
   }
-  for (int i = 0; i < (int)r100.size(); i++) {
+  for (int i = 0; i < r100.size(); i++) {
     allRows.push_back(r100[i]);
   }
-
-  cout << left << setw(8) << "Scale" << setw(26) << "Task" << right << setw(12)
-       << "Naive (ms)" << setw(12) << "DSA (ms)" << setw(12) << "SpeedUp\n";
-  cout << string(70, '-') << '\n';
 
   ofstream fout(csvPath);
   fout << "scale,task,naive_ms,dsa_ms,speedup\n";
 
   cout << fixed << setprecision(3);
   fout << fixed << setprecision(3);
+  cout << "Scale\tTask\t\t\tNaive(ms)\tDSA(ms)\tSpeedUp\n";
 
-  for (int i = 0; i < (int)allRows.size(); i++) {
-    const BenchmarkRow &r = allRows[i];
-    cout << left << setw(8) << r.scale << setw(26) << r.task << right
-         << setw(12) << r.naiveMs << setw(12) << r.dsaMs << setw(11)
-         << r.speedUp << "x\n";
+  for (int i = 0; i < allRows.size(); i++) {
+    BenchmarkRow r = allRows[i];
+    cout << r.scale << "\t" << r.task << "\t" << r.naiveMs << "\t"
+         << r.dsaMs << "\t" << r.speedUp << "x\n";
     fout << r.scale << ',' << r.task << ',' << r.naiveMs << ',' << r.dsaMs
          << ',' << r.speedUp << '\n';
   }

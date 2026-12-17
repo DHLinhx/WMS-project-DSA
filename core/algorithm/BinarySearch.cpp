@@ -1,9 +1,10 @@
 #include "BinarySearch.hpp"
 using namespace std;
 
-int BinarySearch::findItemById(const vector<Item> &sortedItems, int targetId) {
+int BinarySearch::findItemById(const DynamicArray<Item> &sortedItems,
+                               int targetId) {
   int low = 0;
-  int high = (int)sortedItems.size() - 1;
+  int high = sortedItems.size() - 1;
 
   while (low <= high) {
     int mid = low + (high - low) / 2;
@@ -18,11 +19,11 @@ int BinarySearch::findItemById(const vector<Item> &sortedItems, int targetId) {
   return -1;
 }
 
-int BinarySearch::lowerBoundByExpiry(const vector<Batch> &sortedBatches,
+int BinarySearch::lowerBoundByExpiry(const DynamicArray<Batch> &sortedBatches,
                                      int fromDate) {
   int low = 0;
-  int high = (int)sortedBatches.size() - 1;
-  int ans = (int)sortedBatches.size();
+  int high = sortedBatches.size() - 1;
+  int ans = sortedBatches.size();
 
   while (low <= high) {
     int mid = low + (high - low) / 2;

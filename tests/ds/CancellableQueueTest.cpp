@@ -1,9 +1,7 @@
-#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <random>
 #include <string>
-#include <vector>
 
 #include "../../core/ds/CancellableQueue.hpp"
 #include "../../core/model/applyorder.hpp"
@@ -85,9 +83,42 @@ static void testCancelHeadMiddleTailAndDuplicate() {
     assert(q.empty() && q.isConsistent());
 }
 
+struct NaiveBaseline {
+    int ids[100]{};
+    int vals[100]{};
+    std::size_t count = 0;
+
+    int findIndex(int id) const {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (ids[i] == id) return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    void pushBack(int id, int val) {
+        ids[count] = id;
+        vals[count] = val;
+        ++count;
+    }
+
+    int popFront() {
+        int val = vals[0];
+        removeAt(0);
+        return val;
+    }
+
+    void removeAt(std::size_t idx) {
+        for (std::size_t i = idx; i + 1 < count; ++i) {
+            ids[i] = ids[i + 1];
+            vals[i] = vals[i + 1];
+        }
+        --count;
+    }
+};
+
 static void testRandomStressWithRehash() {
     CancellableQueue<int, int> q(5);
-    std::vector<std::pair<int, int>> baseline;
+    NaiveBaseline baseline;
 
     std::mt19937 rng(42);
     std::uniform_int_distribution<int> opDist(0, 2);
@@ -97,43 +128,42 @@ static void testRandomStressWithRehash() {
         int op = opDist(rng);
         int id = idDist(rng);
 
-        if (op == 0) { 
-            auto it = std::find_if(baseline.begin(), baseline.end(),
-                                   [id](const auto& p) { return p.first == id; });
-            bool expected = (it == baseline.end());
+        if (op == 0) {
+            int idx = baseline.findIndex(id);
+            bool expected = (idx == -1);
             bool actual = q.enqueue(id, id * 10);
             assert(actual == expected);
             if (expected) {
-                baseline.push_back({id, id * 10});
+                baseline.pushBack(id, id * 10);
             }
-        } else if (op == 1) { 
-            if (!baseline.empty()) {
-                int expectedVal = baseline.front().second;
-                baseline.erase(baseline.begin());
+        } else if (op == 1) {
+            if (baseline.count > 0) {
+                int expectedVal = baseline.popFront();
                 int actualVal = q.dequeue();
                 assert(actualVal == expectedVal);
             }
-        } else { 
-            auto it = std::find_if(baseline.begin(), baseline.end(),
-                                   [id](const auto& p) { return p.first == id; });
-            bool expected = (it != baseline.end());
+        } else {
+            int idx = baseline.findIndex(id);
+            bool expected = (idx != -1);
             bool actual = q.cancelById(id);
             assert(actual == expected);
             if (expected) {
-                baseline.erase(it);
+                baseline.removeAt(static_cast<std::size_t>(idx));
             }
         }
 
         assert(q.isConsistent());
-        assert(q.size() == baseline.size());
+        assert(q.size() == baseline.count);
     }
 
-    auto snapshot = q.toVector();
-    assert(snapshot.size() == baseline.size());
-    for (std::size_t i = 0; i < baseline.size(); ++i) {
-        assert(snapshot[i].id == baseline[i].first);
-        assert(snapshot[i].value == baseline[i].second);
-    }
+    std::size_t idx = 0;
+    q.forEach([&](const CancellableQueue<int, int>::Entry& entry) {
+        assert(idx < baseline.count);
+        assert(entry.id == baseline.ids[idx]);
+        assert(entry.value == baseline.vals[idx]);
+        ++idx;
+    });
+    assert(idx == baseline.count);
 }
 
 int main() {

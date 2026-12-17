@@ -2,7 +2,8 @@
 #define BENCHMARK_RUNNER_HPP
 
 #include <string>
-#include <vector>
+
+#include "../core/ds/DynamicArray.hpp"
 
 struct BenchmarkRow {
   int scale;
@@ -14,7 +15,7 @@ struct BenchmarkRow {
 
 class BenchmarkRunner {
 public:
-  std::vector<BenchmarkRow> runScale(int scale);
+  DynamicArray<BenchmarkRow> runScale(int scale);
   void runAllAndExport(const std::string &csvPath);
 };
 

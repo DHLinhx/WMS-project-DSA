@@ -1,8 +1,8 @@
 #include "NaiveBaseline.hpp"
 using namespace std;
 
-int NaiveBaseline::findItemLinear(const vector<Item> &items, int targetId) {
-  for (int i = 0; i < (int)items.size(); i++) {
+int NaiveBaseline::findItemLinear(const DynamicArray<Item> &items, int targetId) {
+  for (int i = 0; i < items.size(); i++) {
     if (items[i].itemid == targetId) {
       return i;
     }
@@ -10,10 +10,10 @@ int NaiveBaseline::findItemLinear(const vector<Item> &items, int targetId) {
   return -1;
 }
 
-vector<Batch> NaiveBaseline::filterByExpiryLinear(const vector<Batch> &batches,
-                                                  int fromDate, int toDate) {
-  vector<Batch> result;
-  for (int i = 0; i < (int)batches.size(); i++) {
+DynamicArray<Batch> NaiveBaseline::filterByExpiryLinear(const DynamicArray<Batch> &batches,
+                                                        int fromDate, int toDate) {
+  DynamicArray<Batch> result;
+  for (int i = 0; i < batches.size(); i++) {
     if (batches[i].expirydate >= fromDate && batches[i].expirydate <= toDate) {
       result.push_back(batches[i]);
     }
@@ -21,10 +21,10 @@ vector<Batch> NaiveBaseline::filterByExpiryLinear(const vector<Batch> &batches,
   return result;
 }
 
-int NaiveBaseline::findEarliestBatchLinear(const vector<Batch> &batches,
+int NaiveBaseline::findEarliestBatchLinear(const DynamicArray<Batch> &batches,
                                            int targetItemId) {
   int best = -1;
-  for (int i = 0; i < (int)batches.size(); i++) {
+  for (int i = 0; i < batches.size(); i++) {
     if (batches[i].itemid != targetItemId || batches[i].allowcount <= 0) {
       continue;
     }

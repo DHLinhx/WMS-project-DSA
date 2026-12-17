@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <stdexcept>
-#include <vector>
 
 #include "DoublyLinkedList.hpp"
 #include "hashtable.hpp"
@@ -86,12 +85,10 @@ public:
     std::size_t listSize() const { return list_.size(); }
     std::size_t mapSize() const { return static_cast<std::size_t>(index_.size()); }
     bool isConsistent() const { return listSize() == mapSize(); }
-    std::vector<Entry> toVector() const {
-        std::vector<Entry> result;
-        result.reserve(list_.size());
+    template <typename Fn>
+    void forEach(Fn&& fn) const {
         for (Node* curr = list_.getHead(); curr != nullptr; curr = curr->next) {
-            result.push_back(curr->data);
+            fn(curr->data);
         }
-        return result;
     }
 };

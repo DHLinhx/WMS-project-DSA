@@ -1,12 +1,33 @@
 #include <cassert>
 #include <filesystem>
 #include <iostream>
+#include <stdexcept>
 
 #include "../../benchmark/DataGenerator.hpp"
+#include "../../core/ds/DynamicArray.hpp"
 #include "../../persistence/CsvStorage.hpp"
 using namespace std;
 
 int main() {
+  // Test 0: DynamicArray tu cai dat (nhan doi suc chua, copy doc lap, out_of_range)
+  DynamicArray<int> arr;
+  assert(arr.empty() && arr.capacity() == 4);
+  for (int i = 1; i <= 9; i++) arr.push_back(i * 10);
+  assert(arr.size() == 9 && arr.capacity() == 16);
+  DynamicArray<int> copyArr = arr;
+  copyArr[0] = 999;
+  assert(arr[0] == 10 && copyArr[0] == 999);
+  arr.pop_back();
+  assert(arr.size() == 8 && arr[7] == 80);
+  bool caught = false;
+  try {
+    (void)arr[8];
+  } catch (const out_of_range &) {
+    caught = true;
+  }
+  assert(caught);
+  cout << "[PASS] Test 0: DynamicArray (doubling 4->8->16, deep copy, bounds)\n";
+
   CsvStorage storage;
   DataGenerator gen;
 

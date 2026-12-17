@@ -1,17 +1,16 @@
 #ifndef NAIVE_BASELINE_HPP
 #define NAIVE_BASELINE_HPP
 
-#include <vector>
-
+#include "../core/ds/DynamicArray.hpp"
 #include "../core/model/batch.hpp"
 #include "../core/model/item.hpp"
 
 class NaiveBaseline {
 public:
-  int findItemLinear(const std::vector<Item> &items, int targetId);
-  std::vector<Batch> filterByExpiryLinear(const std::vector<Batch> &batches,
-                                          int fromDate, int toDate);
-  int findEarliestBatchLinear(const std::vector<Batch> &batches,
+  int findItemLinear(const DynamicArray<Item> &items, int targetId);
+  DynamicArray<Batch> filterByExpiryLinear(const DynamicArray<Batch> &batches,
+                                           int fromDate, int toDate);
+  int findEarliestBatchLinear(const DynamicArray<Batch> &batches,
                               int targetItemId);
 };
 
