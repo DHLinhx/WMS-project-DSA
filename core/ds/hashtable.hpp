@@ -147,6 +147,18 @@ class HashTable{
         }
         count = 0;
     }
+
+    template <typename Fn>
+    void foreach(Fn&& fn){
+        for (long long i=0;i<capacity; i++){
+            const Node* curr= buckets[i];
+            while (curr!=nullptr){
+                fn(curr->key,curr->value);
+                curr=curr->next;
+            }
+        }
+    }
+
     int size() const {return count;}
     int bucketcount() const {return capacity;}
     bool empty() const {return count==0;}

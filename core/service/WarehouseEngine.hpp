@@ -1,0 +1,217 @@
+#ifndef WAREHOUSE_ENGINE_HPP
+#define WAREHOUSE_ENGHINE_HPP
+
+#include <string>
+#include <cstddef>
+
+#include "../algorithm/FefoDispatcher.hpp"
+#include "../algorithm/Sorting.hpp"
+#include "../ds/CancellableQueue.hpp"
+#include "../ds/ExpiryIndex.hpp"
+#include "../ds/HashTable.hpp"
+#include "../ds/MinHeap.hpp"
+// #include "../ds/Trie.hpp" cho Dieu
+#include "../model/ApplyOrder.hpp"
+#include "../model/Batch.hpp"
+#include "../model/Item.hpp"
+#include "../model/OutOrder.hpp"
+
+using ll= long long;
+
+class WarehouseEngine{
+    private:
+    HashTable<int,Item> items_;
+    HashTable<int, Batch> batches_;
+    HashTable<int, BatchMinHeap> fefoHeaps_;
+    ExpiryIndex expiryIndex_;
+    //Trie nameTrue_; cho Dieu
+    CancellableQueue<int, ApplyOrder> orderQueue_; 
+    HashTable<int, ApplyOrder> doneOrders_;     
+    HashTable<int,OutOrder> outOrders_;
+    int nextOutId_=1;
+
+public:
+    WarehouseEngine()=default;
+
+      ~WarehouseEngine() {
+        clear();
+    }
+
+    WarehouseEngine(const WarehouseEngine&) =delete;
+    WarehouseEngine& operator=(const WarehouseEngine&)=delete;
+
+    void clear(){
+        fefoHeaps_.clear();
+        batches_.clear();
+        items_.clear();
+        expiryIndex_.clear();
+        //nameTrie_.clear();
+        orderQueue_.clear();
+        doneOrders_.clear();
+        outOrders_.clear();
+        nextOutId_=1;
+    }
+
+    bool addItem(const Item& item){
+        if (item.itemid<=0 || item.itemname.empty() || items_.contains(item.itemid)){
+            return false;
+        }
+        items_.insert(item.itemid,item);
+        //nameTrie.insert(item.itemname, item.itemid);
+        return true;
+    }
+
+    bool updateItem(const Item& update){
+       Item* cur = items_.find(update.itemid);
+       if (cur == nullptr || update.itemname.empty()){
+        return false;
+       }
+       //if (cur -> itemname != update.itemname){
+       //    nameTrie_.remove(cur->itemname,cur->itemid);
+       //    nameTrie_.insert(update.itemname, cur->itemid);
+       //}
+       cur -> itemname =update.itemname;
+       cur -> category =update.category;
+       cur -> unit = update.unit;
+       cur -> price = update.price;
+       cur -> remindthreshold =update.remindthreshold;
+       return true;
+    }
+    Item* findItem(int itemId){return items_.find(itemId);}
+    const Item* findItem(int itemId) const{return items_.find(itemId);}
+
+    
+    bool addBatch(const Batch& batch){
+        Item* owner = items_.find(batch.itemid);
+        if (owner == nullptr || batch.batchid <=0 || batches_.contains(batch.batchid)){
+            return false;
+        }
+        if(batch.allowcount <0|| batch.allowcount > batch.initialcount){
+            return false;
+        }
+
+        batches_.insert(batch.batchid,batch);
+        Batch* saved = batches_.find(batch.batchid);
+
+        owner ->totalcount += saved->allowcount;
+        expiryIndex_.insert(*saved);
+        
+        if(saved -> allowcount >0){
+            BatchMinHeap* heap = fefoHeaps_.find(saved->itemid);
+            if (heap == nullptr){
+                fefoHeaps_.insert(saved->itemid,BatchMinHeap());
+                heap = fefoHeaps_.find(saved->itemid);
+            }
+            heap->push(saved);
+        }
+        return true;
+    }
+    const Batch* findBatch(int batchId) const {return batches_.find(batchId);}
+
+    bool canFulfill(int itemId,int qty,int today) const{
+        const BatchMinHeap* heap = fefoHeaps_.find(itemId);
+        if (heap == nullptr|| qty <=0) return false;
+        return FefoDispatcher::availableQuantity(*heap,today) >=qty;
+    }
+    bool allocateFefo(int itemId,int qty,int today,OutOrder& outOrder){
+        BatchMinHeap* heap = fefoHeaps_.find(itemId);
+        Item* owner =items_.find(itemId);
+        if (heap == nullptr || owner == nullptr) return false;
+
+        FefoResult res = FefoDispatcher::dispatch(*heap,qty,today);
+        if (!res.success) return false;
+
+        owner ->totalcount -= res.allocatedTotal;
+
+        for (int i=0;i<(int)res.allocations.size();i++){
+            Batch* b=batches_.find(res.allocations[i].batchid);
+            if (b!= nullptr){
+                expiryIndex_.updateAllowCount(b->expirydate,b->allowcount,b->batchid);
+                outOrder.allocatedbatches.push_back(AllocatedBatch{
+                    b->batchid,b->itemid,b->slot,b->expirydate, res.allocations[i].quantity 
+                });
+            }
+        }
+        return true;
+    }
+
+    bool submitOrder(const ApplyOrder& inputOrder){
+        if (inputOrder.applyid <=0 || inputOrder.items.empty()) return false;
+        if (orderQueue_.contains(inputOrder.applyid) || doneOrders_.contains(inputOrder.applyid)) return false;
+        for (int i=0 ; i<(int)inputOrder.items.size();i++){
+            if(inputOrder.items[i].itemid <=0 || inputOrder.items[i].requestedcount <=0) return false;
+        }
+        ApplyOrder order=inputOrder;
+        order.status = ApplyOrderStatus::pending;
+        return orderQueue_.enqueue(order.applyid,order);
+    }
+    bool cancelOrder(int applyId){
+        const ApplyOrder* cur = orderQueue_.findById(applyId);
+        if(cur == nullptr) return false;
+
+        ApplyOrder cancalled = *cur;
+        cancelled.status = ApplyOrderStatus::cancelled;
+        orderQueue_.cancelById(applyId);
+        doneOrders_.insert(cancelled.applyid,cancelled);
+        return true;
+    }
+    bool dispatchNextOrder(int today,OutOrder& outOrder){
+        if (orderQueue_.empty())  return false;
+
+        ApplyOrder order =orderQueue_.dequeue();
+
+        HashTable<int,int> need(17);
+        for (int i=0;i<(int)order.items.size();i++){
+            int id=order.items[i].itemid;
+            int qty=order.items[i].requestedcount;
+            int* cur=need.find(id);
+            int totalNeed =(cur!=nullptr) ? (*cur + qty) : qty;
+            need.insert(id,totalNeed);
+
+            if(!canFulfill (id,totalNeed,today)){
+                order.status=ApplyOrderStatus::rejected;
+                doneOrders_.insert(order.applyid,order);
+                return false;
+            }
+        }
+
+        outOrder = OutOrder{};
+        outOrder.outid =nextOutId_++;
+        outOrder.applyid = order.applyid;
+        outOrder.outdate = today;
+        outOrder.status = OutOrderStatus::completed;
+
+        for(int i=0;i< (int)order.items.size();i++){
+            allocateFefo(order.items[i].itemid,order.items[i].requestedcount,today,outOrder);
+        }
+
+        order.status = ApplyOrderStatus::dispatched;
+        doneOrders_.insert(order.applyid,order);
+        outOrders_.insert(outOrder.outid,outOrder);
+        return true;
+    }
+
+    void loadHistorucalOrder(const ApplyOrder& order){
+        if (order.applyid <=0) return;
+        if(order.status == ApplyOrderStatus::pending){
+            submitOrder(order);
+        } else if (!doneOrders_.contains(order.applyid)){
+            doneOrders_.insert(order.applyid,order);
+        }
+    }
+
+    int itemCount() const {return items_.size();}
+    int batchCount() const {return batches_.size();}
+    int pendingOrderCount() const{ return (int)orderQueue_.size();}
+
+    const HashTable<int,Item>& items() const {return items_;}
+    const HashTable<int,Batch>& batches() const {return batches_;}
+    const ExpiryIndex& expiryIndex() const { return expiryIndex_; }
+    const CancellableQueue<int, ApplyOrder>& pendingOrders() const { return orderQueue_; }
+    const HashTable<int, ApplyOrder>& doneOrders() const { return doneOrders_; }
+    const HashTable<int, OutOrder>& outOrders() const { return outOrders_; }
+};
+
+
+
+#endif
