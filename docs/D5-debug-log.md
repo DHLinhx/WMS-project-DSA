@@ -28,7 +28,20 @@ _(chờ Lĩnh bổ sung)_
 _(chờ Hạo bổ sung)_
 
 ## 4. Lỗi của Diệu
-_(chờ Diệu bổ sung)_
+
+### Lỗi #1 – Đặt nhầm vị trí file test `ExpiryIndexTest.cpp`, thiếu chặn số âm ở `updateAllowCount` & còn dùng `std::vector`
+- **Ngày:** 13/12 & 18/12 | **File:** `core/ds/ExpiryIndex.hpp`, `tests/ds/ExpiryIndexTest.cpp`
+- **Triệu chứng:** Khi chạy `git add tests/ds/ExpiryIndexTest.cpp`, Git báo `pathspec did not match any files` do file test được tạo nhầm trong `core/ds/`. Sau khi Hạo review (D6), phát hiện thêm hàm `updateAllowCount()` chưa chặn `newAllowCount < 0` và `queryRange()` vẫn trả `std::vector<Batch>` trong khi toàn nhóm đã chuyển sang `DynamicArray<T>`.
+- **Nguyên nhân gốc:** Nhấp chuột phải tạo file nhầm thư mục `core/ds/` trong VS Code; bản nháp Tuần 1 mới kiểm tra trường hợp lô không tồn tại mà chưa chặn đầu vào âm.
+- **Cách sửa:** Di chuyển test về đúng `tests/ds/ExpiryIndexTest.cpp`; thêm `if (newAllowCount < 0) return false;` trong `updateAllowCount`, bổ sung `insertUnique()` dùng `try_emplace`, và chuyển `queryRange()` sang trả `DynamicArray<Batch>`.
+- **Test chống tái phát:** `tests/ds/ExpiryIndexTest.cpp` assert `!index.updateAllowCount(20261220, 2001, -10)` và `!index.insertUnique(b1)`, đồng thời biên dịch kiểm chứng tương thích với `mc1mc2test.cpp`, `BenchmarkRunner.cpp` và `Routes.cpp`.
+
+### Lỗi #2 – Nguy cơ làm hỏng nhánh tiền tố chồng lấp khi xóa trong `Trie` & phát hiện lỗi truyền ngược tham số khi tích hợp `WarehouseEngine`
+- **Ngày:** 18/12 | **File:** `core/ds/Trie.hpp`, `core/service/WarehouseEngine.hpp` (dòng 129)
+- **Triệu chứng:** Khi thiết kế hàm `Trie::remove(key, itemId)`, nếu xóa từ ngắn là tiền tố của từ dài hơn (vd. xóa `"Bong"` khi vẫn còn `"Bong bang vo trung"`) hoặc xóa 1 trong 2 `itemId` trùng tên mà không kiểm tra điều kiện `node->itemIds.empty() && node->firstChild == nullptr` thì có nguy cơ xóa nhầm nhánh con hoặc để lại nút rỗng rò rỉ bộ nhớ. Ngoài ra, khi kiểm tra ghép vào `core/service/WarehouseEngine.hpp` (dòng 129), phát hiện gọi ngược tham số `expiryIndex_.updateAllowCount(b->expirydate, b->allowcount, b->batchid)` thay vì `(expirydate, batchid, allowcount)`.
+- **Nguyên nhân gốc:** Thiếu kiểm tra đồng thời số `itemId` còn lại và `firstChild` ở bước đệ quy cắt tỉa ngược; phía gọi nhầm thứ tự 2 tham số kiểu `int` cạnh nhau (`batchId` và `newAllowCount`).
+- **Cách sửa:** Cài đặt `removeRecursive()` chỉ cắt tỉa nút khi `node != root_ && node->itemIds.empty() && node->firstChild == nullptr`, theo dõi `nodeCount()` để xác minh; ghi nhận lỗi dòng 129 của `WarehouseEngine.hpp` báo Lĩnh sửa lại đúng thứ tự `(b->expirydate, b->batchid, b->allowcount)`.
+- **Test chống tái phát:** `tests/ds/TrieTest.cpp` kiểm thử xóa từ ngắn `"Bong"` không ảnh hưởng `"Bong bang vo trung"`, xóa 1 trong 2 `itemId` trùng tên, và xác minh `pruneTrie.nodeCount() == 1` sau khi xóa hết toàn bộ khóa.
 
 ## 5. Lỗi của Dương
 
