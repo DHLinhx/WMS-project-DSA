@@ -9,94 +9,94 @@
 template <typename T, typename Compare = std::less<T>>
 class MinHeap {
 private:
-    static constexpr std::size_t kDefaultCapacity = 16;
-
     T* data_;
-    std::size_t size_;
-    std::size_t capacity_;
+    int size_;
+    int capacity_;
     Compare cmp_;
 
-    static std::size_t parent(std::size_t i) { return (i - 1) / 2; }
-    static std::size_t left(std::size_t i) { return 2 * i + 1; }
-    static std::size_t right(std::size_t i) { return 2 * i + 2; }
+    int parent(int i) const { return (i - 1) / 2; }
+    int left(int i) const { return 2 * i + 1; }
+    int right(int i) const { return 2 * i + 2; }
 
-    void ensureCapacityForOneMore() {
-        if (size_ == capacity_) {
-            reserve(capacity_ * 2);
-        }
-    }
-
-    void reserve(std::size_t newCapacity) {
-        if (newCapacity <= capacity_) return;
-        T* newData = new T[newCapacity];
-        for (std::size_t i = 0; i < size_; ++i) {
-            newData[i] = std::move(data_[i]);
+    void resize(int newCap) {
+        T* newData = new T[newCap];
+        for (int i = 0; i < size_; i++) {
+            newData[i] = data_[i];
         }
         delete[] data_;
         data_ = newData;
-        capacity_ = newCapacity;
+        capacity_ = newCap;
     }
 
-    void siftUp(std::size_t i) {
-        T value = std::move(data_[i]);
+    // Day phan tu o vi tri i len tren cho den khi dung luat heap
+    void siftUp(int i) {
         while (i > 0) {
-            std::size_t p = parent(i);
-            if (!cmp_(value, data_[p])) break;
-            data_[i] = std::move(data_[p]);
-            i = p;
+            int p = parent(i);
+            if (cmp_(data_[i], data_[p])) {
+                std::swap(data_[i], data_[p]);
+                i = p;
+            } else {
+                break;
+            }
         }
-        data_[i] = std::move(value);
     }
 
-    void siftDown(std::size_t i) {
-        T value = std::move(data_[i]);
+    // Day phan tu o vi tri i xuong duoi, doi cho voi con nho hon
+    void siftDown(int i) {
         while (true) {
-            std::size_t l = left(i);
-            if (l >= size_) break;
-            std::size_t best = l;
-            std::size_t r = right(i);
-            if (r < size_ && cmp_(data_[r], data_[l])) {
-                best = r;
+            int l = left(i);
+            int r = right(i);
+            int smallest = i;
+
+            if (l < size_ && cmp_(data_[l], data_[smallest])) {
+                smallest = l;
             }
-            if (!cmp_(data_[best], value)) break;
-            data_[i] = std::move(data_[best]);
-            i = best;
+            if (r < size_ && cmp_(data_[r], data_[smallest])) {
+                smallest = r;
+            }
+            if (smallest == i) {
+                break;
+            }
+            std::swap(data_[i], data_[smallest]);
+            i = smallest;
         }
-        data_[i] = std::move(value);
     }
 
     void heapify() {
-        if (size_ < 2) return;
-        for (std::size_t i = parent(size_ - 1) + 1; i-- > 0;) {
+        for (int i = size_ / 2 - 1; i >= 0; i--) {
             siftDown(i);
         }
     }
 
 public:
-    explicit MinHeap(Compare cmp = Compare(), std::size_t initialCapacity = kDefaultCapacity)
-        : data_(nullptr), size_(0), capacity_(0), cmp_(cmp) {
-        reserve(initialCapacity == 0 ? 1 : initialCapacity);
+    MinHeap(Compare cmp = Compare(), int initialCap = 16)
+        : cmp_(cmp) {
+        if (initialCap <= 0) initialCap = 16;
+        size_ = 0;
+        capacity_ = initialCap;
+        data_ = new T[capacity_];
     }
 
     MinHeap(const MinHeap& other)
-        : data_(nullptr), size_(0), capacity_(0), cmp_(other.cmp_) {
-        reserve(other.capacity_);
-        for (std::size_t i = 0; i < other.size_; ++i) {
+        : size_(other.size_), capacity_(other.capacity_), cmp_(other.cmp_) {
+        data_ = new T[capacity_];
+        for (int i = 0; i < size_; i++) {
             data_[i] = other.data_[i];
         }
+    }
+
+    MinHeap& operator=(const MinHeap& other) {
+        if (this == &other) {
+            return *this;
+        }
+        delete[] data_;
         size_ = other.size_;
-    }
-
-    MinHeap(MinHeap&& other) noexcept
-        : data_(other.data_), size_(other.size_), capacity_(other.capacity_),
-          cmp_(std::move(other.cmp_)) {
-        other.data_ = nullptr;
-        other.size_ = 0;
-        other.capacity_ = 0;
-    }
-
-    MinHeap& operator=(MinHeap other) noexcept {
-        swap(other);
+        capacity_ = other.capacity_;
+        cmp_ = other.cmp_;
+        data_ = new T[capacity_];
+        for (int i = 0; i < size_; i++) {
+            data_[i] = other.data_[i];
+        }
         return *this;
     }
 
@@ -104,35 +104,23 @@ public:
         delete[] data_;
     }
 
-    void swap(MinHeap& other) noexcept {
-        std::swap(data_, other.data_);
-        std::swap(size_, other.size_);
-        std::swap(capacity_, other.capacity_);
-        std::swap(cmp_, other.cmp_);
-    }
-
     void push(const T& value) {
-        ensureCapacityForOneMore();
+        if (size_ == capacity_) {
+            resize(capacity_ * 2);
+        }
         data_[size_] = value;
         siftUp(size_);
-        ++size_;
-    }
-
-    void push(T&& value) {
-        ensureCapacityForOneMore();
-        data_[size_] = std::move(value);
-        siftUp(size_);
-        ++size_;
+        size_++;
     }
 
     T pop() {
         if (size_ == 0) {
-            throw std::out_of_range("MinHeap::pop on empty heap");
+            throw std::out_of_range("MinHeap rong");
         }
-        T top = std::move(data_[0]);
-        --size_;
+        T top = data_[0];
+        data_[0] = data_[size_ - 1];
+        size_--;
         if (size_ > 0) {
-            data_[0] = std::move(data_[size_]);
             siftDown(0);
         }
         return top;
@@ -140,32 +128,31 @@ public:
 
     const T& peek() const {
         if (size_ == 0) {
-            throw std::out_of_range("MinHeap::peek on empty heap");
+            throw std::out_of_range("MinHeap rong");
         }
         return data_[0];
     }
 
     T& peek() {
         if (size_ == 0) {
-            throw std::out_of_range("MinHeap::peek on empty heap");
+            throw std::out_of_range("MinHeap rong");
         }
         return data_[0];
     }
 
-    std::size_t size() const noexcept { return size_; }
-    bool isEmpty() const noexcept { return size_ == 0; }
-    bool empty() const noexcept { return size_ == 0; }
-    std::size_t capacity() const noexcept { return capacity_; }
+    std::size_t size() const { return static_cast<std::size_t>(size_); }
+    std::size_t capacity() const { return static_cast<std::size_t>(capacity_); }
+    bool isEmpty() const { return size_ == 0; }
+    bool empty() const { return size_ == 0; }
+    void clear() { size_ = 0; }
 
-    void clear() noexcept { size_ = 0; }
-
-    // Build-heap O(n) tu mang thuong
-    void assign(const T* arr, std::size_t n) {
+    // Nap tu mang thuong va xay lai heap trong O(n)
+    void assign(const T* arr, int n) {
         clear();
         if (n > capacity_) {
-            reserve(n);
+            resize(n);
         }
-        for (std::size_t i = 0; i < n; ++i) {
+        for (int i = 0; i < n; i++) {
             data_[i] = arr[i];
         }
         size_ = n;
@@ -173,17 +160,15 @@ public:
     }
 
     template <typename Pred>
-    std::size_t removeIf(Pred pred) {
-        std::size_t write = 0;
-        for (std::size_t read = 0; read < size_; ++read) {
-            if (!pred(data_[read])) {
-                if (write != read) {
-                    data_[write] = std::move(data_[read]);
-                }
-                ++write;
+    int removeIf(Pred pred) {
+        int write = 0;
+        for (int i = 0; i < size_; i++) {
+            if (!pred(data_[i])) {
+                data_[write] = data_[i];
+                write++;
             }
         }
-        std::size_t removed = size_ - write;
+        int removed = size_ - write;
         size_ = write;
         if (removed > 0) {
             heapify();
@@ -192,17 +177,17 @@ public:
     }
 
     const T& at(std::size_t index) const {
-        if (index >= size_) {
-            throw std::out_of_range("MinHeap::at index out of range");
+        if (index >= static_cast<std::size_t>(size_)) {
+            throw std::out_of_range("Vi tri khong hop le");
         }
         return data_[index];
     }
 
-    const T* rawData() const noexcept { return data_; }
-
     bool isValidHeap() const {
-        for (std::size_t i = 1; i < size_; ++i) {
-            if (cmp_(data_[i], data_[parent(i)])) return false;
+        for (int i = 1; i < size_; i++) {
+            if (cmp_(data_[i], data_[parent(i)])) {
+                return false;
+            }
         }
         return true;
     }

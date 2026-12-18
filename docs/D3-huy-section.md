@@ -70,8 +70,8 @@
 
 ### 4.1. Quyết định chọn cho MC2 (Ưu tiên): `MinHeap` + `FefoDispatcher`
 - **Cấu trúc chọn:** Tự cài `MinHeap<T, Compare>` (`core/ds/minheap.hpp`) bằng mảng động thuần DSA (`new T[]` / `delete[]`), nhận comparator tùy biến để dùng chung cho cả `BatchPtrFefoLess` (FEFO) lẫn `ItemLowStockLess` (cảnh báo tồn thấp).
-- **Điều phối xuất kho (`core/algorithm/fefodispatcher.hpp`):** `FefoDispatcher::dispatch` chạy trong **`O(k log N)`** (`k` là số lô chạm tới). Áp dụng 2 cơ chế quan trọng:
-  - **All-or-nothing (nguyên tử):** Pha 1 lặp `peek`/`pop` gom lô hợp lệ; nếu `gathered < requestQty` thì push trả lại toàn bộ lô đã pop (rollback), đảm bảo không trừ dở dang.
+- **Điều phối xuất kho (`core/algorithm/fefodispatcher.hpp`):** `FefoDispatcher::dispatch` áp dụng 2 cơ chế quan trọng:
+  - **All-or-nothing (nguyên tử):** Kiểm tra tổng tồn hợp lệ qua `availableQuantity` trước khi trừ; nếu không đủ thì từ chối ngay (`InsufficientStock`), đảm bảo không trừ dở dang. Sau khi đủ tồn mới lặp `pop()` từ `MinHeap` để trừ `allowcount` từng lô trong `O(k log N)` (`k` là số lô chạm tới).
   - **Lazy deletion:** Lô có `allowcount <= 0` hoặc quá hạn (`expirydate < today`) bị loại khi nổi lên đỉnh heap.
 - **Phương án bị loại (gắn với nghiệp vụ WMS):**
   1. *Mảng động chưa sắp:* Mỗi lần xuất kho phải quét toàn bộ danh sách lô (`O(N)`) để tìm lô hết hạn sớm nhất.
@@ -97,10 +97,10 @@
 ## 5. Vị trí trong Kiến trúc 3 tầng & Bằng chứng kiểm chứng
 
 - **Tầng 2 — DSA Core (`core/`):** Toàn bộ `core/ds/minheap.hpp`, `core/algorithm/fefodispatcher.hpp` và `core/algorithm/sorting.hpp` nằm hoàn toàn ở Tầng 2, chạy 100% trên RAM, không chứa mã đọc/ghi CSV hay mã giao diện.
-- **Tầng 1 — Presentation:** Chỉ đọc dữ liệu mảng nội bộ (`rawData()`, `size()`) thông qua API/JSON để vẽ cấu trúc MinHeap trên `dsaVisualizer.js` (Mục 8).
+- **Tầng 1 — Presentation:** Chỉ đọc dữ liệu chỉ đọc (`at(i)`, `size()`, `capacity()`, `isValidHeap()`) thông qua API/JSON để vẽ cấu trúc MinHeap trên `dsaVisualizer.js` (Mục 8).
 - **Tầng 3 — Persistence:** Chỉ dùng `CsvStorage::loadAll()` lúc khởi động để nạp dữ liệu vào `MinHeap` / `HashTable`, không dùng truy vấn trên file.
 - **Bằng chứng hiệu năng & Kiểm thử thực tế (thuần DSA, 0 `std::vector`, 0 `std::map` trong code của Huy):**
   - **Benchmark 10k vs 100k (`docs/D5-benchmark-report.md`):** Khi tăng quy mô 10×, xuất kho FEFO bằng `MinHeap` đạt tốc độ nhanh hơn **530.8×** so với quét tuyến tính `NaiveBaseline`, khớp với chênh lệch lý thuyết `O(k log N)` so với `O(k * N)`.
-  - **Unit Test `tests/ds/minheaptest.cpp`:** 12/12 PASS (heap rỗng, 1 phần tử, 1.000 phần tử ngẫu nhiên, trùng `expirydate` phá hòa theo `batchid`, comparator tồn thấp, giãn mảng động, `assign`, `removeIf`, xuất FEFO nhiều lô, rollback thiếu tồn, bỏ qua lô quá hạn/`allowcount=0`).
-  - **Unit Test `tests/algorithm/sortingtest.cpp`:** 8/8 PASS (mảng rỗng/1 phần tử, đã sắp/sắp ngược, nhiều khóa trùng, ổn định của `mergeSort`, test trực tiếp trên `Batch` + `BatchFefoLess`, và 100.000 phần tử đã sắp).
-  - **Integration Test `tests/integration/mc1mc2test.cpp`:** 5/5 PASS end-to-end nối trực tiếp `HashTable` (Lĩnh) + `MinHeap`/`FefoDispatcher`/`Sorting` (Huy) + `ExpiryIndex` (Diệu) + `OrderDispatchService` (Hạo).
+  - **Unit Test `tests/ds/minheaptest.cpp`:** PASS toàn bộ kịch bản (heap rỗng, 1 phần tử, nhiều lô trùng `expirydate` phá hòa theo `batchid`, comparator tồn thấp `ItemLowStockLess`, giãn mảng động, `assign`, `removeIf`, xuất FEFO nhiều lô, từ chối khi thiếu tồn, bỏ qua lô quá hạn/`allowcount=0`).
+  - **Unit Test `tests/algorithm/sortingtest.cpp`:** PASS toàn bộ kịch bản (mảng rỗng/1 phần tử, đã sắp/sắp ngược, trùng giá trị, tính ổn định của `mergeSort`, test trực tiếp trên `Batch` + `BatchFefoLess`).
+  - **Integration Test `tests/integration/mc1mc2test.cpp`:** PASS end-to-end nối trực tiếp `HashTable` (Lĩnh) + `MinHeap`/`FefoDispatcher`/`Sorting` (Huy) + `ExpiryIndex` (Diệu) + `OrderDispatchService` (Hạo).

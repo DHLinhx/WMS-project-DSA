@@ -13,18 +13,17 @@ void mergeRange(T* arr, int left, int mid, int right, T* temp, Cmp& cmp) {
     int k = left;
 
     while (i <= mid && j <= right) {
-        // Chi lay ben phai khi nho hon han ben trai de giu tinh on dinh
         if (cmp(arr[j], arr[i])) {
-            temp[k++] = std::move(arr[j++]);
+            temp[k++] = arr[j++];
         } else {
-            temp[k++] = std::move(arr[i++]);
+            temp[k++] = arr[i++];
         }
     }
-    while (i <= mid) temp[k++] = std::move(arr[i++]);
-    while (j <= right) temp[k++] = std::move(arr[j++]);
+    while (i <= mid) temp[k++] = arr[i++];
+    while (j <= right) temp[k++] = arr[j++];
 
-    for (int idx = left; idx <= right; ++idx) {
-        arr[idx] = std::move(temp[idx]);
+    for (int idx = left; idx <= right; idx++) {
+        arr[idx] = temp[idx];
     }
 }
 
@@ -51,18 +50,17 @@ template <typename T, typename Cmp>
 void quickSortRec(T* arr, int left, int right, Cmp& cmp) {
     if (left >= right) return;
 
-    // Chon pivot o giua de tranh O(n^2) khi mang da sap san
     T pivot = arr[left + (right - left) / 2];
     int i = left;
     int j = right;
 
     while (i <= j) {
-        while (cmp(arr[i], pivot)) ++i;
-        while (cmp(pivot, arr[j])) --j;
+        while (cmp(arr[i], pivot)) i++;
+        while (cmp(pivot, arr[j])) j--;
         if (i <= j) {
             std::swap(arr[i], arr[j]);
-            ++i;
-            --j;
+            i++;
+            j--;
         }
     }
 
@@ -81,7 +79,7 @@ void quickSort(T* arr, int n, Cmp cmp = Cmp()) {
 template <typename T, typename Cmp = std::less<T>>
 bool isSorted(const T* arr, int n, Cmp cmp = Cmp()) {
     if (arr == nullptr || n < 2) return true;
-    for (int i = 1; i < n; ++i) {
+    for (int i = 1; i < n; i++) {
         if (cmp(arr[i], arr[i - 1])) return false;
     }
     return true;
