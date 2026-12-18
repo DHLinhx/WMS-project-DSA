@@ -5,11 +5,6 @@
 
 #include "DynamicArray.hpp"
 
-// Cây tiền tố (Trie) tự cài đặt 100% thuần DSA (không dùng std::vector hay std::map).
-// Biểu diễn con theo danh sách Left-Child Right-Sibling sắp tăng dần theo byte (unsigned char):
-// - Tiết kiệm bộ nhớ hơn mảng cố định 256 con trỏ ở quy mô 10k-100k vật tư.
-// - Hỗ trợ chữ hoa/thường (chuẩn hóa ASCII lowercase), chữ số, khoảng trắng và byte UTF-8.
-// - Độ phức tạp: insert/remove O(L), searchPrefix O(L + K) (bảng chữ cái hữu hạn).
 class Trie {
 private:
     struct Node {
@@ -22,8 +17,8 @@ private:
     };
 
     Node* root_ = nullptr;
-    std::size_t entryCount_ = 0; // Tổng số cặp (tên, itemId) đang lưu
-    std::size_t nodeCount_ = 0;  // Tổng số nút đang cấp phát (tính cả root_)
+    std::size_t entryCount_ = 0;
+    std::size_t nodeCount_ = 0;
 
     static unsigned char normalizeByte(unsigned char c) {
         if (c >= static_cast<unsigned char>('A') && c <= static_cast<unsigned char>('Z')) {
@@ -199,12 +194,9 @@ public:
         entryCount_ = 0;
     }
 
-    // Khóa copy mặc định để tránh lỗi double-free con trỏ
     Trie(const Trie&) = delete;
     Trie& operator=(const Trie&) = delete;
 
-    // Chèn cặp (tên vật tư, itemId) vào Trie - O(L)
-    // Trả về false nếu key rỗng hoặc cặp (key, itemId) đã tồn tại.
     bool insert(const std::string& key, int itemId = 0) {
         if (key.empty()) {
             return false;
@@ -222,9 +214,6 @@ public:
         return true;
     }
 
-    // Tìm gợi ý toàn bộ itemId có tên bắt đầu bằng prefix (không phân biệt hoa/thường) - O(L + K)
-    // Nếu prefix rỗng, trả về toàn bộ itemId trong Trie theo thứ tự từ điển tên.
-    // limit > 0 giới hạn tối đa số kết quả trả về.
     DynamicArray<int> searchPrefix(const std::string& prefix, int limit = -1) const {
         DynamicArray<int> result;
         if (entryCount_ == 0 || limit == 0) {
@@ -238,7 +227,6 @@ public:
         return result;
     }
 
-    // Xóa đúng 1 cặp (key, itemId) và cắt tỉa ngược các nút rỗng không còn nhánh con - O(L)
     bool remove(const std::string& key, int itemId) {
         if (key.empty() || entryCount_ == 0) {
             return false;
@@ -252,7 +240,6 @@ public:
         return false;
     }
 
-    // Xóa toàn bộ itemId gắn với từ khóa key và cắt tỉa nhánh rỗng - O(L)
     bool removeAll(const std::string& key) {
         if (key.empty() || entryCount_ == 0) {
             return false;
@@ -266,7 +253,6 @@ public:
         return false;
     }
 
-    // Kiểm tra tên vật tư có tồn tại khớp chính xác hay không - O(L)
     bool containsExact(const std::string& key) const {
         if (key.empty()) {
             return false;
@@ -275,7 +261,6 @@ public:
         return node != nullptr && !node->itemIds.empty();
     }
 
-    // Kiểm tra có ít nhất 1 vật tư bắt đầu bằng prefix hay không - O(L)
     bool startsWith(const std::string& prefix) const {
         if (entryCount_ == 0) {
             return false;

@@ -1,4 +1,3 @@
-
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -8,13 +7,12 @@
 #include "../../core/model/orderaction.hpp"
 
 int main() {
-    
+
     Stack<int> st;
     assert(st.isEmpty());
     assert(st.empty());
     assert(st.size() == 0);
 
-   
     bool popThrew = false;
     try {
         st.pop();
@@ -31,21 +29,19 @@ int main() {
     }
     assert(peekThrew);
 
-    
     st.push(10);
     st.push(20);
     st.push(30);
     assert(!st.isEmpty());
     assert(st.size() == 3);
     assert(st.peek() == 30);
-    assert(st.size() == 3); // 
+    assert(st.size() == 3);
 
     assert(st.pop() == 30);
     assert(st.pop() == 20);
     assert(st.pop() == 10);
     assert(st.isEmpty());
     assert(st.size() == 0);
-
 
     st.push(99);
     st.push(100);

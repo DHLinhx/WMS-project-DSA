@@ -20,10 +20,6 @@ struct InboundCommitResult {
     DynamicArray<Batch> committedBatches;
 };
 
-// Tầng 2 (DSA Core): Nghiệp vụ nhập kho theo lô
-// - Giỏ phiếu nhập tạm dùng DoublyLinkedList<Batch>
-// - Lịch sử hoàn tác (Undo) dùng Stack<OrderAction> (LIFO O(1))
-// - Xác nhận nhập kho nguyên tử (atomic) và cập nhật đồng bộ sang HashTable, ExpiryIndex, MinHeap.
 class InboundService {
 private:
     DoublyLinkedList<Batch> stagingCart_;
@@ -54,20 +50,18 @@ private:
 public:
     InboundService() = default;
 
-    // Thêm 1 lô vào giỏ tạm và ghi nhận thao tác lên Stack Undo
     bool stageAddBatch(const Batch& batch) {
         if (!isValidBatch(batch)) {
             return false;
         }
         if (findNodeInCart(batch.batchid) != nullptr) {
-            return false; // Tránh trùng batchid ngay trong cùng 1 giỏ nhập tạm
+            return false;
         }
         stagingCart_.pushBack(batch);
         undoStack_.push(OrderAction{OrderActionType::add, batch});
         return true;
     }
 
-    // Xóa 1 lô khỏi giỏ tạm theo batchId và ghi nhận thao tác lên Stack Undo
     bool stageRemoveBatch(int batchId) {
         auto* target = findNodeInCart(batchId);
         if (target == nullptr) {
@@ -79,7 +73,6 @@ public:
         return true;
     }
 
-    // Hoàn tác (Undo) thao tác thêm/xóa lô gần nhất trên giỏ tạm - O(1) trên Stack
     bool undo(OrderAction* outUndone = nullptr) {
         if (undoStack_.isEmpty()) {
             return false;
@@ -91,7 +84,6 @@ public:
                 stagingCart_.removeNode(target);
             }
         } else {
-            // Hoàn tác lệnh xóa -> khôi phục lại lô vào giỏ tạm
             if (findNodeInCart(last.batch.batchid) == nullptr) {
                 stagingCart_.pushBack(last.batch);
             }
@@ -102,7 +94,6 @@ public:
         return true;
     }
 
-    // Xác nhận nhập toàn bộ giỏ tạm bằng 2 callback (nguyên tử: lỗi 1 lô -> không nhập dở dang)
     template <typename CanCommitFn, typename CommitBatchFn>
     InboundCommitResult commitInbound(CanCommitFn&& canCommitBatch,
                                       CommitBatchFn&& onCommitBatch) {
@@ -112,7 +103,6 @@ public:
             return res;
         }
 
-        // Pha 1: Kiểm tra hợp lệ toàn bộ lô trước khi ghi xuống chỉ mục kho
         for (auto* curr = stagingCart_.getHead(); curr != nullptr; curr = curr->next) {
             if (!canCommitBatch(curr->data)) {
                 res.success = false;
@@ -122,7 +112,6 @@ public:
             }
         }
 
-        // Pha 2: Ghi nhận tuần tự toàn bộ lô và xóa lịch sử Undo của giỏ cũ
         while (!stagingCart_.empty()) {
             Batch batch = stagingCart_.popFront();
             onCommitBatch(batch);
@@ -136,8 +125,6 @@ public:
         return res;
     }
 
-    // Xác nhận nhập kho trực tiếp và đồng bộ 4 chỉ mục lõi trong RAM:
-    // HashTable<Item>, HashTable<Batch>, ExpiryIndex (Balanced BST) và MinHeap FEFO.
     InboundCommitResult commitToIndexes(HashTable<int, Item>& items,
                                         HashTable<int, Batch>& batches,
                                         ExpiryIndex& expiryIndex,
@@ -154,13 +141,10 @@ public:
                     return;
                 }
 
-                // Đồng bộ tổng tồn vật tư
                 owner->totalcount += saved->allowcount;
 
-                // Đồng bộ chỉ mục khoảng hạn dùng (MC2 khoảng)
                 expiryIndex.insert(*saved);
 
-                // Đồng bộ hàng đợi ưu tiên FEFO (MC2 ưu tiên) nếu lô còn hàng
                 if (saved->allowcount > 0) {
                     BatchMinHeap* heap = fefoHeaps.find(saved->itemid);
                     if (heap == nullptr) {

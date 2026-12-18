@@ -8,12 +8,9 @@
 #include "DynamicArray.hpp"
 #include "../model/batch.hpp"
 
-// Chỉ mục hạn sử dụng bọc Balanced BST (std::map - Red-Black Tree, hợp lệ theo Mục 6.2).
-// Khóa ghép: (expirydate, batchid) tránh ghi đè khi nhiều lô cùng ngày hết hạn
-// và hỗ trợ truy vấn khoảng [fromDate, toDate] trong O(log N + K).
 class ExpiryIndex {
 public:
-    using ExpiryKey = std::pair<int, int>; // {expirydate, batchid}
+    using ExpiryKey = std::pair<int, int>;
 
 private:
     std::map<ExpiryKey, Batch> tree_;
@@ -21,24 +18,20 @@ private:
 public:
     ExpiryIndex() = default;
 
-    // Thêm mới hoặc cập nhật lô theo (expirydate, batchid) - O(log N)
     void insert(const Batch& batch) {
         ExpiryKey key{batch.expirydate, batch.batchid};
         tree_[key] = batch;
     }
 
-    // Thêm mới có kiểm tra trùng khóa (không âm thầm ghi đè) - O(log N)
     bool insertUnique(const Batch& batch) {
         ExpiryKey key{batch.expirydate, batch.batchid};
         return tree_.try_emplace(key, batch).second;
     }
 
-    // Xóa lô theo (expirydate, batchid) - O(log N)
     bool remove(int expiryDate, int batchId) {
         return tree_.erase({expiryDate, batchId}) > 0;
     }
 
-    // Cập nhật số lượng khả dụng allowcount (chặn số âm theo Peer Review D6) - O(log N)
     bool updateAllowCount(int expiryDate, int batchId, int newAllowCount) {
         if (newAllowCount < 0) {
             return false;
@@ -51,7 +44,6 @@ public:
         return true;
     }
 
-    // Tra cứu 1 lô theo (expirydate, batchid) - O(log N)
     const Batch* find(int expiryDate, int batchId) const {
         auto it = tree_.find({expiryDate, batchId});
         if (it == tree_.end()) {
@@ -60,8 +52,6 @@ public:
         return &(it->second);
     }
 
-    // MC2: Truy vấn khoảng [fromDate, toDate] - O(log N + K)
-    // onlyAvailable = true -> chỉ lấy lô còn hàng (allowcount > 0)
     DynamicArray<Batch> queryRange(int fromDate, int toDate, bool onlyAvailable = false) const {
         DynamicArray<Batch> result;
         if (fromDate > toDate || tree_.empty()) {

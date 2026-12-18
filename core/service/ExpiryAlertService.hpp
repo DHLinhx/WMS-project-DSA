@@ -14,14 +14,10 @@ struct ExpiryAlertSummary {
     DynamicArray<Item> lowStockItems;
 };
 
-// Tầng 2 (DSA Core): Nghiệp vụ cảnh báo hạn sử dụng (MC2 khoảng) & tồn kho thấp (MC2 ưu tiên)
-// - Lọc lô trong khoảng [fromDate, toDate] qua ExpiryIndex: O(log N + K)
-// - Lấy top-K vật tư tồn thấp nghiêm trọng nhất bằng MinHeap + Floyd build-heap: O(M + K log M)
 class ExpiryAlertService {
 public:
     ExpiryAlertService() = default;
 
-    // MC2 (Khoảng): Lấy các lô có hạn sử dụng thuộc [fromDate, toDate] tăng dần theo (expirydate, batchid)
     DynamicArray<Batch> getExpiringBatches(const ExpiryIndex& expiryIndex,
                                            int fromDate,
                                            int toDate,
@@ -29,7 +25,6 @@ public:
         return expiryIndex.queryRange(fromDate, toDate, onlyAvailable);
     }
 
-    // Lọc các lô đã quá hạn trước ngày today (expirydate < today) - O(log N + K)
     DynamicArray<Batch> getExpiredBatches(const ExpiryIndex& expiryIndex,
                                           int today,
                                           bool onlyAvailable = true) const {
@@ -39,8 +34,6 @@ public:
         return expiryIndex.queryRange(0, today - 1, onlyAvailable);
     }
 
-    // MC2 (Ưu tiên): Lấy top-K vật tư tồn thấp nhất dựa trên MinHeap + ItemLowStockLess
-    // Độ phức tạp: lọc O(N) + Floyd build-heap O(M) + pop K lần O(K log M).
     DynamicArray<Item> getTopLowStockItems(const DynamicArray<Item>& allItems,
                                            int topK,
                                            bool onlyBelowThreshold = true) const {
@@ -70,7 +63,6 @@ public:
         return result;
     }
 
-    // Tổng hợp đầy đủ báo cáo cảnh báo (lô đã quá hạn, lô sắp hết hạn, top tồn thấp)
     ExpiryAlertSummary buildSummary(const ExpiryIndex& expiryIndex,
                                     const DynamicArray<Item>& allItems,
                                     int today,

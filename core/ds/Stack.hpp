@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <stdexcept>
 
-
 template <typename T>
 class Stack {
 private:
@@ -28,14 +27,12 @@ public:
     Stack(const Stack&) = delete;
     Stack& operator=(const Stack&) = delete;
 
-    // Đẩy phần tử lên đỉnh Stack - O(1)
     void push(const T& value) {
         Node* node = new Node(value, top_);
         top_ = node;
         ++size_;
     }
 
-    // Lấy và xóa phần tử ở đỉnh Stack - O(1)
     T pop() {
         if (isEmpty()) {
             throw std::underflow_error("Stack is empty");
@@ -48,7 +45,6 @@ public:
         return value;
     }
 
-    // Xem phần tử ở đỉnh Stack mà không xóa - O(1)
     const T& peek() const {
         if (isEmpty()) {
             throw std::underflow_error("Stack is empty");
@@ -67,7 +63,6 @@ public:
     bool empty() const { return isEmpty(); }
     std::size_t size() const { return size_; }
 
-    // Giải phóng toàn bộ node trong Stack - O(N)
     void clear() {
         while (top_ != nullptr) {
             Node* oldTop = top_;
