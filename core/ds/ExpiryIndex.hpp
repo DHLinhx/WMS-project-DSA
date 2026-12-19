@@ -4,14 +4,13 @@
 #include <limits>
 #include <map>
 #include <utility>
-#include <vector>
 
+#include "DynamicArray.hpp"
 #include "../model/batch.hpp"
-
 
 class ExpiryIndex {
 public:
-    using ExpiryKey = std::pair<int, int>; // {expirydate, batchid}
+    using ExpiryKey = std::pair<int, int>;
 
 private:
     std::map<ExpiryKey, Batch> tree_;
@@ -19,19 +18,24 @@ private:
 public:
     ExpiryIndex() = default;
 
-
     void insert(const Batch& batch) {
         ExpiryKey key{batch.expirydate, batch.batchid};
         tree_[key] = batch;
     }
 
+    bool insertUnique(const Batch& batch) {
+        ExpiryKey key{batch.expirydate, batch.batchid};
+        return tree_.try_emplace(key, batch).second;
+    }
 
     bool remove(int expiryDate, int batchId) {
         return tree_.erase({expiryDate, batchId}) > 0;
     }
 
-
     bool updateAllowCount(int expiryDate, int batchId, int newAllowCount) {
+        if (newAllowCount < 0) {
+            return false;
+        }
         auto it = tree_.find({expiryDate, batchId});
         if (it == tree_.end()) {
             return false;
@@ -39,7 +43,6 @@ public:
         it->second.allowcount = newAllowCount;
         return true;
     }
-
 
     const Batch* find(int expiryDate, int batchId) const {
         auto it = tree_.find({expiryDate, batchId});
@@ -49,9 +52,8 @@ public:
         return &(it->second);
     }
 
-
-    std::vector<Batch> queryRange(int fromDate, int toDate, bool onlyAvailable = false) const {
-        std::vector<Batch> result;
+    DynamicArray<Batch> queryRange(int fromDate, int toDate, bool onlyAvailable = false) const {
+        DynamicArray<Batch> result;
         if (fromDate > toDate || tree_.empty()) {
             return result;
         }
