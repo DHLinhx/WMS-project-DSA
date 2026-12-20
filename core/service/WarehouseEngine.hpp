@@ -4,7 +4,6 @@
 #include <string>
 
 #include "../algorithm/FefoDispatcher.hpp"
-#include "../algorithm/Sorting.hpp"
 #include "../ds/CancellableQueue.hpp"
 #include "../ds/ExpiryIndex.hpp"
 #include "../ds/HashTable.hpp"
@@ -28,18 +27,6 @@ class WarehouseEngine{
     HashTable<int, ApplyOrder> doneOrders_;     
     HashTable<int,OutOrder> outOrders_;
     int nextOutId_=1;
-
-    static bool startsWithIgnoreCase(const std::string& text, const std::string& prefix) {
-        if (prefix.size() > text.size()) return false;
-        for (int i = 0; i < (int)prefix.size(); i++) {
-            char a = text[i];
-            char b = prefix[i];
-            if (a >= 'A' && a <= 'Z') a = a + ('a' - 'A');
-            if (b >= 'A' && b <= 'Z') b = b + ('a' - 'A');
-            if (a != b) return false;
-        }
-        return true;
-    }
 
 public:
     WarehouseEngine()=default;
@@ -88,9 +75,6 @@ public:
        cur -> remindthreshold =update.remindthreshold;
        return true;
     }
-    Item* findItem(int itemId){return items_.find(itemId);}
-    const Item* findItem(int itemId) const{return items_.find(itemId);}
-
     Item* findItem(int itemId){return items_.find(itemId);}
     const Item* findItem(int itemId) const{return items_.find(itemId);}
 
