@@ -1,8 +1,7 @@
 #ifndef WAREHOUSE_ENGINE_HPP
-#define WAREHOUSE_ENGHINE_HPP
+#define WAREHOUSE_ENGINE_HPP
 
 #include <string>
-#include <cstddef>
 
 #include "../algorithm/FefoDispatcher.hpp"
 #include "../algorithm/Sorting.hpp"
@@ -10,13 +9,13 @@
 #include "../ds/ExpiryIndex.hpp"
 #include "../ds/HashTable.hpp"
 #include "../ds/MinHeap.hpp"
+#include "../ds/DynamicArray.hpp"
 // #include "../ds/Trie.hpp" cho Dieu
 #include "../model/ApplyOrder.hpp"
 #include "../model/Batch.hpp"
 #include "../model/Item.hpp"
 #include "../model/OutOrder.hpp"
 
-using ll= long long;
 
 class WarehouseEngine{
     private:
@@ -24,11 +23,23 @@ class WarehouseEngine{
     HashTable<int, Batch> batches_;
     HashTable<int, BatchMinHeap> fefoHeaps_;
     ExpiryIndex expiryIndex_;
-    //Trie nameTrue_; cho Dieu
+    //Trie nameTrie_; cho Dieu
     CancellableQueue<int, ApplyOrder> orderQueue_; 
     HashTable<int, ApplyOrder> doneOrders_;     
     HashTable<int,OutOrder> outOrders_;
     int nextOutId_=1;
+
+    static bool startsWithIgnoreCase(const std::string& text, const std::string& prefix) {
+        if (prefix.size() > text.size()) return false;
+        for (int i = 0; i < (int)prefix.size(); i++) {
+            char a = text[i];
+            char b = prefix[i];
+            if (a >= 'A' && a <= 'Z') a = a + ('a' - 'A');
+            if (b >= 'A' && b <= 'Z') b = b + ('a' - 'A');
+            if (a != b) return false;
+        }
+        return true;
+    }
 
 public:
     WarehouseEngine()=default;
@@ -80,6 +91,23 @@ public:
     Item* findItem(int itemId){return items_.find(itemId);}
     const Item* findItem(int itemId) const{return items_.find(itemId);}
 
+    // Item* findItem(int itemId){return items_.find(itemId);}
+    // const Item* findItem(int itemId) const{return items_.find(itemId);}
+
+    // DynamicArray<int> searchItemIdsByPrefix(const std::string& prefix) const {
+    //     // Khi DIỆU đẩy core/ds/Trie.hpp -> xóa phần dưới, thay bằng đúng 1 dòng:
+    //     // return nameTrie_.searchPrefix(prefix);
+
+    //     DynamicArray<int> ids;
+    //     if (prefix.empty()) return ids;
+
+    //     items_.foreach([&](int, const Item& item) {
+    //         if (startsWithIgnoreCase(item.itemname, prefix)) {
+    //             ids.push_back(item.itemid);
+    //         }
+    //     });
+    //     return ids;
+    // }
     
     bool addBatch(const Batch& batch){
         Item* owner = items_.find(batch.itemid);
@@ -123,10 +151,10 @@ public:
 
         owner ->totalcount -= res.allocatedTotal;
 
-        for (int i=0;i<(int)res.allocations.size();i++){
+        for (int i=0;i<(int)res.allocationCount;i++){
             Batch* b=batches_.find(res.allocations[i].batchid);
             if (b!= nullptr){
-                expiryIndex_.updateAllowCount(b->expirydate,b->allowcount,b->batchid);
+                expiryIndex_.updateAllowCount(b->expirydate,b->batchid,b->allowcount);
                 outOrder.allocatedbatches.push_back(AllocatedBatch{
                     b->batchid,b->itemid,b->slot,b->expirydate, res.allocations[i].quantity 
                 });
@@ -149,7 +177,7 @@ public:
         const ApplyOrder* cur = orderQueue_.findById(applyId);
         if(cur == nullptr) return false;
 
-        ApplyOrder cancalled = *cur;
+        ApplyOrder cancelled = *cur;
         cancelled.status = ApplyOrderStatus::cancelled;
         orderQueue_.cancelById(applyId);
         doneOrders_.insert(cancelled.applyid,cancelled);
@@ -191,7 +219,7 @@ public:
         return true;
     }
 
-    void loadHistorucalOrder(const ApplyOrder& order){
+    void loadHistoricalOrder(const ApplyOrder& order){
         if (order.applyid <=0) return;
         if(order.status == ApplyOrderStatus::pending){
             submitOrder(order);

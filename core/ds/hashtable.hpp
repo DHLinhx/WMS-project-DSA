@@ -149,7 +149,7 @@ class HashTable{
     }
 
     template <typename Fn>
-    void foreach(Fn&& fn){
+    void foreach(Fn&& fn) const{
         for (long long i=0;i<capacity; i++){
             const Node* curr= buckets[i];
             while (curr!=nullptr){
