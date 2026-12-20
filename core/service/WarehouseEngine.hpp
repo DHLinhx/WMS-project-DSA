@@ -10,7 +10,7 @@
 #include "../ds/HashTable.hpp"
 #include "../ds/MinHeap.hpp"
 #include "../ds/DynamicArray.hpp"
-// #include "../ds/Trie.hpp" cho Dieu
+#include "../ds/Trie.hpp"
 #include "../model/ApplyOrder.hpp"
 #include "../model/Batch.hpp"
 #include "../model/Item.hpp"
@@ -23,7 +23,7 @@ class WarehouseEngine{
     HashTable<int, Batch> batches_;
     HashTable<int, BatchMinHeap> fefoHeaps_;
     ExpiryIndex expiryIndex_;
-    //Trie nameTrie_; cho Dieu
+    Trie nameTrie_;
     CancellableQueue<int, ApplyOrder> orderQueue_; 
     HashTable<int, ApplyOrder> doneOrders_;     
     HashTable<int,OutOrder> outOrders_;
@@ -56,7 +56,7 @@ public:
         batches_.clear();
         items_.clear();
         expiryIndex_.clear();
-        //nameTrie_.clear();
+        nameTrie_.clear();
         orderQueue_.clear();
         doneOrders_.clear();
         outOrders_.clear();
@@ -68,7 +68,7 @@ public:
             return false;
         }
         items_.insert(item.itemid,item);
-        //nameTrie.insert(item.itemname, item.itemid);
+        nameTrie_.insert(item.itemname, item.itemid);
         return true;
     }
 
@@ -77,10 +77,10 @@ public:
        if (cur == nullptr || update.itemname.empty()){
         return false;
        }
-       //if (cur -> itemname != update.itemname){
-       //    nameTrie_.remove(cur->itemname,cur->itemid);
-       //    nameTrie_.insert(update.itemname, cur->itemid);
-       //}
+       if (cur -> itemname != update.itemname){
+          nameTrie_.remove(cur->itemname,cur->itemid);
+          nameTrie_.insert(update.itemname, cur->itemid);
+       }
        cur -> itemname =update.itemname;
        cur -> category =update.category;
        cur -> unit = update.unit;
@@ -91,23 +91,12 @@ public:
     Item* findItem(int itemId){return items_.find(itemId);}
     const Item* findItem(int itemId) const{return items_.find(itemId);}
 
-    // Item* findItem(int itemId){return items_.find(itemId);}
-    // const Item* findItem(int itemId) const{return items_.find(itemId);}
+    Item* findItem(int itemId){return items_.find(itemId);}
+    const Item* findItem(int itemId) const{return items_.find(itemId);}
 
-    // DynamicArray<int> searchItemIdsByPrefix(const std::string& prefix) const {
-    //     // Khi DIỆU đẩy core/ds/Trie.hpp -> xóa phần dưới, thay bằng đúng 1 dòng:
-    //     // return nameTrie_.searchPrefix(prefix);
-
-    //     DynamicArray<int> ids;
-    //     if (prefix.empty()) return ids;
-
-    //     items_.foreach([&](int, const Item& item) {
-    //         if (startsWithIgnoreCase(item.itemname, prefix)) {
-    //             ids.push_back(item.itemid);
-    //         }
-    //     });
-    //     return ids;
-    // }
+    DynamicArray<int> searchItemIdsByPrefix(const std::string& prefix) const {
+        return nameTrie_.searchPrefix(prefix);
+    }
     
     bool addBatch(const Batch& batch){
         Item* owner = items_.find(batch.itemid);
