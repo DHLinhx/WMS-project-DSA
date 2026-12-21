@@ -14,6 +14,8 @@
 #include "../../core/model/batch.hpp"
 #include "../../core/model/item.hpp"
 #include "../../core/model/orderaction.hpp"
+#include "../../core/service/ExpiryAlertService.hpp"
+#include "../../core/service/InboundService.hpp"
 #include "../../core/service/OrderDispatchService.hpp"
 #include "../../persistence/CsvStorage.hpp"
 #include "HttpServer.hpp"
@@ -47,6 +49,10 @@ private:
   Stack<OrderAction> undoStack_;
   DynamicArray<OrderAction> undoMirror_;
 
+  ExpiryAlertService expiryAlertService_;
+  InboundService *inboundService_;
+  DynamicArray<OrderAction> stagingUndoMirror_;
+
   OrderDispatchService *dispatchService_;
   DynamicArray<ApplyOrder> historicalOrders_;
 
@@ -65,10 +71,16 @@ private:
   HttpResponse handlePrefixItems(const HttpRequest &req) const;
   HttpResponse handleGetItemById(int itemId) const;
   HttpResponse handleCreateItem(const HttpRequest &req);
+  HttpResponse handleUpdateItem(int itemId, const HttpRequest &req);
   HttpResponse handleGetBatches(const HttpRequest &req) const;
   HttpResponse handleInbound(const HttpRequest &req);
   HttpResponse handleInboundUndo();
   HttpResponse handleInboundStack() const;
+  HttpResponse handleGetInboundCart() const;
+  HttpResponse handleStageAddBatch(const HttpRequest &req);
+  HttpResponse handleStageRemoveBatch(int batchId);
+  HttpResponse handleStageUndo();
+  HttpResponse handleCommitInbound();
   HttpResponse handleGetOrders() const;
   HttpResponse handleCreateOrder(const HttpRequest &req);
   HttpResponse handleCancelOrder(int applyId);
@@ -77,6 +89,7 @@ private:
   HttpResponse handleViz(const HttpRequest &req) const;
   HttpResponse handleGetBenchmark() const;
   HttpResponse handleRunBenchmark() const;
+  HttpResponse handleSelfTest() const;
   HttpResponse handleSave();
   HttpResponse handleReset();
 };

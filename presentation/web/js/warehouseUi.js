@@ -5,12 +5,12 @@ document.addEventListener('DOMContentLoaded', () => {
     inventory: {
       bold: 'Kho Vật Tư',
       light: 'Trong RAM',
-      sub: 'Chọn một vật tư bên trái để xem chi tiết lô FEFO và đối chiếu HashTable vs BinarySearch.',
+      sub: 'Chọn một vật tư bên trái để xem chi tiết lô FEFO, sửa thông tin hoặc đối chiếu HashTable vs BinarySearch.',
     },
     inbound: {
       bold: 'Nhập Kho',
-      light: '& Stack Undo',
-      sub: 'Nhập lô mới vào BatchMinHeap + ExpiryIndex và hoàn tác tức thì O(1) qua Stack LIFO.',
+      light: 'InboundService',
+      sub: 'Đưa lô vào Giỏ phiếu nhập (DoublyLinkedList), hoàn tác O(1) qua Stack và chốt đồng bộ vào RAM.',
     },
     orders: {
       bold: 'Đơn Xuất',
@@ -19,13 +19,13 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     alerts: {
       bold: 'Cảnh Báo',
-      light: 'Hạn Dùng MC2',
-      sub: 'Truy vấn đoạn [from..to] trên ExpiryIndex và danh sách ưu tiên nhập bổ sung.',
+      light: 'ExpiryAlertService',
+      sub: 'Kiểm tra lô quá hạn (< hôm nay), lô sắp hết hạn [from..to] và Top-K thiếu hàng bằng MinHeap.',
     },
     viz: {
       bold: 'Cấu Trúc DSA',
-      light: '& Benchmark',
-      sub: 'Quan sát trực tiếp MinHeap, CancellableQueue, Load Factor HashTable và số đo 10k vs 100k.',
+      light: 'Test & Benchmark',
+      sub: 'Quan sát MinHeap, CancellableQueue, Load Factor, Trie, chạy Self-Test 4/4 và Benchmark 10k/100k.',
     },
   };
 
@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sort: 'id',
     prefixQuery: '',
     selectedItemId: null,
+    editOpen: false,
     viz: null,
     selectedHeapItemId: null,
     benchmarkRows: [],
@@ -53,6 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showFormErrors(summaryId, fieldPairs) {
     const summary = document.getElementById(summaryId);
+    if (!summary) return false;
     fieldPairs.forEach((f) => {
       const inp = document.getElementById(f.inputId);
       const err = document.getElementById(f.errorId);
@@ -75,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
 
-  // Dark Rail Tab Switching + Dynamic Mixed-Weight Header
+  // Dark Rail Tab Switching
   const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
   function activateTab(tabName) {
     tabBtns.forEach((btn) => {
@@ -93,6 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (tabName === 'viz') refreshViz();
     if (tabName === 'alerts') refreshAlerts();
+    if (tabName === 'inbound') refreshInboundCart();
   }
 
   tabBtns.forEach((btn, idx) => {
@@ -124,6 +127,10 @@ document.addEventListener('DOMContentLoaded', () => {
     addItemCard.hidden = true;
   });
 
+  function formatOptionLabel(it) {
+    return `#${it.itemid} — ${it.itemname} (Tồn: ${it.totalcount})`;
+  }
+
   function syncItemSelects(items) {
     const inSel = document.getElementById('in-itemid');
     const vizSel = document.getElementById('viz-item-select');
@@ -131,7 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevViz = state.selectedHeapItemId || vizSel.value;
 
     const opts = items
-      .map((it) => `<option value="${it.itemid}">#${it.itemid} — ${escHtml(it.itemname)} (Tồn: ${it.totalcount})</option>`)
+      .map((it) => `<option value="${it.itemid}">${escHtml(formatOptionLabel(it))}</option>`)
       .join('');
     inSel.innerHTML = opts;
     vizSel.innerHTML = opts;
@@ -185,10 +192,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
       const id = Number(tr.dataset.id);
-      tr.addEventListener('click', () => runLookup(id));
+      tr.addEventListener('click', () => {
+        state.editOpen = false;
+        runLookup(id);
+      });
       tr.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          state.editOpen = false;
           runLookup(id);
         }
       });
@@ -212,7 +223,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderItemsTable(res.data.items || []);
   }
 
-  // Screen-3 Style Item Inspector Card
+  // Detail Inspector Card (MC1 + Inline Update Item)
   async function runLookup(itemId) {
     state.selectedItemId = itemId;
     highlightSelectedRow();
@@ -230,11 +241,49 @@ document.addEventListener('DOMContentLoaded', () => {
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
           <div>
             <div class="mono" style="font-size:0.76rem; color:var(--ink-muted);">#${item.itemid} &middot; ${escHtml(item.category)}</div>
-            <h4 style="font-size:1.15rem; margin-top:2px;">${escHtml(item.itemname)}</h4>
+            <h4 style="font-size:1.12rem; margin-top:2px;">${escHtml(item.itemname)}</h4>
           </div>
-          <span class="badge ${item.isLowStock ? 'badge-warn' : 'badge-ok'}">
-            ${item.isLowStock ? 'Cần nhập' : 'Ổn định'}
-          </span>
+          <div class="btn-row" style="align-items:center;">
+            <span class="badge ${item.isLowStock ? 'badge-warn' : 'badge-ok'}">
+              ${item.isLowStock ? 'Cần nhập' : 'Ổn định'}
+            </span>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-edit-item">Sửa</button>
+          </div>
+        </div>
+
+        <div id="inline-edit-box" class="inline-edit-box" ${state.editOpen ? '' : 'hidden'}>
+          <div id="edit-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+          <form id="edit-item-form" novalidate>
+            <div class="form-grid">
+              <div class="field full">
+                <label for="edit-item-name">Tên vật tư *</label>
+                <input id="edit-item-name" class="input" type="text" value="${escHtml(item.itemname)}" aria-describedby="err-edit-name" />
+                <span id="err-edit-name" class="field-error"></span>
+              </div>
+              <div class="field">
+                <label for="edit-item-cat">Nhóm</label>
+                <input id="edit-item-cat" class="input" type="text" value="${escHtml(item.category)}" />
+              </div>
+              <div class="field">
+                <label for="edit-item-unit">Đơn vị</label>
+                <input id="edit-item-unit" class="input" type="text" value="${escHtml(item.unit)}" />
+              </div>
+              <div class="field">
+                <label for="edit-item-price">Đơn giá</label>
+                <input id="edit-item-price" class="input mono" type="number" min="0" value="${item.price}" aria-describedby="err-edit-price" />
+                <span id="err-edit-price" class="field-error"></span>
+              </div>
+              <div class="field">
+                <label for="edit-item-thresh">Ngưỡng cảnh báo</label>
+                <input id="edit-item-thresh" class="input mono" type="number" min="0" value="${item.remindthreshold}" aria-describedby="err-edit-thresh" />
+                <span id="err-edit-thresh" class="field-error"></span>
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top: 10px;">
+              <button type="submit" class="btn btn-primary btn-sm">Lưu thay đổi</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-edit-item">Hủy</button>
+            </div>
+          </form>
         </div>
 
         <div class="inspector-specs">
@@ -290,6 +339,46 @@ document.addEventListener('DOMContentLoaded', () => {
         <button type="button" class="btn btn-primary btn-block" id="btn-inspector-heap">Xem Cây MinHeap FEFO (#${item.itemid})</button>
       </div>`;
 
+    document.getElementById('btn-toggle-edit-item').addEventListener('click', () => {
+      state.editOpen = !state.editOpen;
+      document.getElementById('inline-edit-box').hidden = !state.editOpen;
+    });
+    document.getElementById('btn-cancel-edit-item').addEventListener('click', () => {
+      state.editOpen = false;
+      document.getElementById('inline-edit-box').hidden = true;
+    });
+
+    document.getElementById('edit-item-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nameVal = document.getElementById('edit-item-name').value.trim();
+      const catVal = document.getElementById('edit-item-cat').value.trim() || 'Vat tu';
+      const unitVal = document.getElementById('edit-item-unit').value.trim() || 'Hop';
+      const priceVal = Number(document.getElementById('edit-item-price').value);
+      const threshVal = Number(document.getElementById('edit-item-thresh').value);
+
+      const hasErr = showFormErrors('edit-error-summary', [
+        { inputId: 'edit-item-name', errorId: 'err-edit-name', msg: !nameVal ? 'Tên vật tư không được để trống.' : '' },
+        { inputId: 'edit-item-price', errorId: 'err-edit-price', msg: priceVal < 0 ? 'Đơn giá phải >= 0.' : '' },
+        { inputId: 'edit-item-thresh', errorId: 'err-edit-thresh', msg: threshVal < 0 ? 'Ngưỡng cảnh báo phải >= 0.' : '' },
+      ]);
+      if (hasErr) return;
+
+      const upd = await ApiClient.updateItem(item.itemid, {
+        itemname: nameVal,
+        category: catVal,
+        unit: unitVal,
+        price: priceVal,
+        remindthreshold: threshVal,
+      });
+      if (!upd.ok) {
+        showToast(upd.error, 'error');
+        return;
+      }
+      state.editOpen = false;
+      showToast(`Đã cập nhật vật tư #${item.itemid} và đồng bộ Trie`, 'success');
+      await refreshAll();
+    });
+
     document.getElementById('btn-inspector-heap').addEventListener('click', () => {
       state.selectedHeapItemId = item.itemid;
       document.getElementById('viz-item-select').value = String(item.itemid);
@@ -297,32 +386,103 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  async function refreshUndoStack() {
-    const res = await ApiClient.getUndoStack();
-    const container = document.getElementById('undo-stack-view');
-    const undoBtn = document.getElementById('btn-undo-inbound');
+  // InboundService Cart + Staging Undo + Runtime Committed Undo
+  async function refreshInboundCart() {
+    const res = await ApiClient.getInboundCart();
     if (!res.ok) return;
-    const actions = res.data.actions || [];
-    undoBtn.disabled = actions.length === 0;
+    const { stagingCount, undoCount, stagingBatches, undoActions, committedUndoCount, committedActions } = res.data;
 
-    if (actions.length === 0) {
-      container.innerHTML = '<div class="empty-state">Stack Undo đang trống. Nhập một lô hàng mới để ghi lịch sử lên đỉnh Stack.</div>';
-      return;
+    const badge = document.getElementById('staging-count-badge');
+    badge.className = stagingCount > 0 ? 'badge badge-ok' : 'badge badge-info';
+    badge.textContent = `${stagingCount} lô chờ chốt`;
+
+    const commitBtn = document.getElementById('btn-commit-inbound');
+    commitBtn.disabled = stagingCount === 0;
+
+    const cartEl = document.getElementById('staging-cart-view');
+    if (!stagingBatches || stagingBatches.length === 0) {
+      cartEl.innerHTML = '<div class="empty-state">Giỏ phiếu nhập đang trống. Nhập thông tin bên trái rồi bấm "+ Đưa vào giỏ nhập".</div>';
+    } else {
+      cartEl.innerHTML = `
+        <div class="table-wrap" style="max-height:220px;">
+          <table>
+            <thead><tr><th>Mã lô</th><th>Vật tư</th><th>Kệ</th><th>Hạn dùng</th><th class="text-right">SL</th><th>Gỡ</th></tr></thead>
+            <tbody>
+              ${stagingBatches
+                .map(
+                  (b) => `
+                <tr>
+                  <td class="mono">#${b.batchid}</td>
+                  <td class="mono">#${b.itemid}</td>
+                  <td class="mono">${escHtml(b.slot)}</td>
+                  <td class="mono">${fmtDate(b.expirydate)}</td>
+                  <td class="text-right mono">+${b.initialcount}</td>
+                  <td><button type="button" class="btn btn-danger btn-sm btn-rm-staged" data-id="${b.batchid}">Gỡ</button></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      cartEl.querySelectorAll('.btn-rm-staged').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const r = await ApiClient.removeStagedBatch(Number(btn.dataset.id));
+          if (!r.ok) {
+            showToast(r.error, 'error');
+            return;
+          }
+          showToast(`Đã gỡ lô #${btn.dataset.id} khỏi giỏ (ghi nhận lên Stack)`, 'info');
+          await refreshInboundCart();
+        });
+      });
     }
 
-    container.innerHTML = `<div class="stack-list">${actions
-      .map((act, i) => {
-        const b = act.batch;
-        return `
-          <div class="stack-frame ${i === 0 ? 'top' : ''}">
-            <div>
-              <div class="mono"><strong>${i === 0 ? '[TOP] ' : ''}Lô #${b.batchid}</strong> &rarr; VT #${b.itemid} (Kệ ${escHtml(b.slot)})</div>
-              <div class="card-sub">HSD: ${fmtDate(b.expirydate)} &bull; Số lượng: +${b.initialcount}</div>
-            </div>
-            <span class="badge ${i === 0 ? 'badge-ok' : 'badge-info'}">${i === 0 ? 'Hoàn tác ngay' : `Tầng ${actions.length - i}`}</span>
-          </div>`;
-      })
-      .join('')}</div>`;
+    // Pre-commit Staging Undo Stack
+    const stageStackEl = document.getElementById('undo-stack-view');
+    const stageUndoBtn = document.getElementById('btn-undo-staging');
+    stageUndoBtn.disabled = undoCount === 0;
+    if (!undoActions || undoActions.length === 0) {
+      stageStackEl.innerHTML = '<div class="empty-state">Stack Undo giỏ nhập đang trống.</div>';
+    } else {
+      stageStackEl.innerHTML = `<div class="stack-list">${undoActions
+        .map((act, i) => {
+          const b = act.batch;
+          const actLabel = act.type === 'remove' ? 'GỠ LÔ' : 'THÊM LÔ';
+          return `
+            <div class="stack-frame ${i === 0 ? 'top' : ''}">
+              <div>
+                <div class="mono"><strong>${i === 0 ? '[TOP] ' : ''}${actLabel} #${b.batchid}</strong> &rarr; VT #${b.itemid} (${escHtml(b.slot)})</div>
+                <div class="card-sub">HSD: ${fmtDate(b.expirydate)} &bull; SL: ${b.initialcount}</div>
+              </div>
+              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-info'}">${i === 0 ? 'Hoàn tác ngay' : `Tầng ${undoActions.length - i}`}</span>
+            </div>`;
+        })
+        .join('')}</div>`;
+    }
+
+    // Post-commit Runtime Undo Stack
+    const committedEl = document.getElementById('committed-undo-view');
+    const undoBtn = document.getElementById('btn-undo-inbound');
+    undoBtn.disabled = committedUndoCount === 0;
+    if (!committedActions || committedActions.length === 0) {
+      committedEl.innerHTML = '<div class="empty-state">Chưa có lô nào mới chốt trong phiên làm việc.</div>';
+    } else {
+      committedEl.innerHTML = `<div class="stack-list">${committedActions
+        .slice(0, 4)
+        .map((act, i) => {
+          const b = act.batch;
+          return `
+            <div class="stack-frame ${i === 0 ? 'top' : ''}">
+              <div>
+                <div class="mono"><strong>${i === 0 ? '[TOP] ' : ''}Lô #${b.batchid}</strong> &rarr; VT #${b.itemid} (Kệ ${escHtml(b.slot)})</div>
+                <div class="card-sub">HSD: ${fmtDate(b.expirydate)} &bull; SL: +${b.initialcount}</div>
+              </div>
+              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-info'}">${i === 0 ? 'Có thể Undo' : `Tầng ${committedActions.length - i}`}</span>
+            </div>`;
+        })
+        .join('')}</div>`;
+    }
   }
 
   async function refreshOrders() {
@@ -404,17 +564,37 @@ document.addEventListener('DOMContentLoaded', () => {
     await refreshAll();
   }
 
+  // Alerts MC2 (ExpiryAlertService: Expired + Expiring + Top-K LowStock)
   async function refreshAlerts() {
     const from = document.getElementById('alert-from').value || '20261201';
     const to = document.getElementById('alert-to').value || '20270131';
     const today = Number(document.getElementById('alert-today').value || 20261215);
+    const topK = Number(document.getElementById('alert-topk').value || 10);
     const onlyAvail = document.getElementById('alert-only-avail').checked;
 
-    const res = await ApiClient.getAlerts(from, to, today, onlyAvail);
+    const res = await ApiClient.getAlerts(from, to, today, onlyAvail, topK);
     if (!res.ok) {
       showToast(res.error, 'error');
       return;
     }
+
+    const expiredBody = document.getElementById('alerts-expired-tbody');
+    const expiredBatches = res.data.expiredBatches || [];
+    expiredBody.innerHTML =
+      expiredBatches.length === 0
+        ? '<tr><td colspan="5" class="empty-state">Không có lô quá hạn trước mốc hôm nay.</td></tr>'
+        : expiredBatches
+            .map(
+              (b) => `
+          <tr>
+            <td class="mono">#${b.batchid}</td>
+            <td class="mono">#${b.itemid}</td>
+            <td class="mono">${escHtml(b.slot)}</td>
+            <td class="mono"><span class="badge badge-danger">${fmtDate(b.expirydate)}</span></td>
+            <td class="text-right mono">${b.allowcount}</td>
+          </tr>`
+            )
+            .join('');
 
     const expBody = document.getElementById('alerts-expiry-tbody');
     const batches = res.data.expiringBatches || [];
@@ -443,14 +623,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const lows = res.data.lowStockItems || [];
     lowBody.innerHTML =
       lows.length === 0
-        ? '<tr><td colspan="5" class="empty-state">Không có vật tư nào dưới ngưỡng tồn.</td></tr>'
+        ? '<tr><td colspan="6" class="empty-state">Không có vật tư nào dưới ngưỡng tồn.</td></tr>'
         : lows
             .map((it) => {
               const slack = it.totalcount - it.remindthreshold;
               return `
                 <tr>
                   <td class="mono">#${it.itemid}</td>
-                  <td>${escHtml(it.itemname)}</td>
+                  <td><strong>${escHtml(it.itemname)}</strong></td>
+                  <td>${escHtml(it.unit)}</td>
                   <td class="text-right mono">${it.totalcount}</td>
                   <td class="text-right mono">${it.remindthreshold}</td>
                   <td class="text-right mono"><span class="badge badge-danger">${slack}</span></td>
@@ -463,9 +644,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const res = await ApiClient.getViz(state.selectedHeapItemId || '');
     if (!res.ok) return;
     state.viz = res.data;
-    const { summary, hashTable, minHeap, cancellableQueue, expiryIndex } = res.data;
+    const { summary, hashTable, minHeap, cancellableQueue, expiryIndex, trie } = res.data;
 
-    // Dark Rail Telemetry
     document.getElementById('kpi-items').textContent = fmtNum(summary.itemCount);
     document.getElementById('kpi-units').textContent = fmtNum(summary.totalUnits);
     document.getElementById('kpi-pending').textContent = fmtNum(summary.pendingCount);
@@ -473,11 +653,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('kpi-undo').textContent = fmtNum(summary.undoCount);
     document.getElementById('kpi-outorders').textContent = fmtNum(summary.outOrderCount);
 
-    // ERP Bottom Status Bar
     document.getElementById('sb-batches').textContent = `Batches: ${fmtNum(summary.batchCount)}`;
     document.getElementById('sb-lf').textContent = `HashTable LF: ${Number(hashTable.loadFactor).toFixed(3)}`;
     document.getElementById('sb-cq').textContent = `Queue: ${cancellableQueue.isConsistent ? 'Khớp O(1)' : 'Lệch'}`;
     document.getElementById('sb-expiry').textContent = `ExpiryIndex: ${fmtNum(expiryIndex.size)} lô`;
+    document.getElementById('sb-trie').textContent = `Trie: ${fmtNum(trie?.nodeCount ?? 0)} nút`;
 
     DsaVisualizer.renderMinHeap(
       document.getElementById('viz-heap-svg'),
@@ -494,7 +674,8 @@ document.addEventListener('DOMContentLoaded', () => {
     DsaVisualizer.renderHashTableStats(
       document.getElementById('viz-hashtable-stats'),
       hashTable,
-      expiryIndex.size
+      expiryIndex.size,
+      trie
     );
   }
 
@@ -512,7 +693,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function refreshAll() {
-    await Promise.all([refreshItems(), refreshUndoStack(), refreshOrders(), refreshAlerts()]);
+    await Promise.all([refreshItems(), refreshInboundCart(), refreshOrders(), refreshAlerts()]);
     await refreshViz();
     if (state.selectedItemId) {
       await runLookup(state.selectedItemId);
@@ -539,7 +720,10 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('lookup-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = Number(document.getElementById('lookup-id').value);
-    if (id > 0) runLookup(id);
+    if (id > 0) {
+      state.editOpen = false;
+      runLookup(id);
+    }
   });
 
   document.getElementById('add-item-form').addEventListener('submit', async (e) => {
@@ -571,32 +755,77 @@ document.addEventListener('DOMContentLoaded', () => {
     nameEl.value = '';
     addItemCard.hidden = true;
     state.selectedItemId = res.data.item.itemid;
-    showToast(`Đã thêm vật tư #${res.data.item.itemid} vào HashTable`, 'success');
+    showToast(`Đã thêm vật tư #${res.data.item.itemid} vào HashTable & Trie`, 'success');
     await refreshAll();
   });
 
-  document.getElementById('inbound-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
+  function readInboundForm() {
     const itemId = Number(document.getElementById('in-itemid').value);
     const slot = document.getElementById('in-slot').value.trim();
     const expiry = Number(document.getElementById('in-expiry').value);
     const qty = Number(document.getElementById('in-qty').value);
+    const batchIdRaw = document.getElementById('in-batchid').value.trim();
+    const batchid = batchIdRaw ? Number(batchIdRaw) : 0;
 
     const hasErr = showFormErrors('inbound-error-summary', [
       { inputId: 'in-itemid', errorId: 'err-in-itemid', msg: !(itemId > 0) ? 'Vui lòng chọn vật tư.' : '' },
       { inputId: 'in-slot', errorId: 'err-in-slot', msg: !slot ? 'Vị trí kệ không được để trống.' : '' },
       { inputId: 'in-expiry', errorId: 'err-in-expiry', msg: !(expiry >= 20000101 && expiry <= 20991231) ? 'Hạn dùng phải có dạng YYYYMMDD.' : '' },
       { inputId: 'in-qty', errorId: 'err-in-qty', msg: !(qty > 0) ? 'Số lượng nhập phải lớn hơn 0.' : '' },
+      { inputId: 'in-batchid', errorId: 'err-in-batchid', msg: batchIdRaw && !(batchid > 0) ? 'Mã lô phải lớn hơn 0.' : '' },
     ]);
-    if (hasErr) return;
+    if (hasErr) return null;
+    return { itemid: itemId, batchid, slot, expirydate: expiry, initialcount: qty };
+  }
 
-    const res = await ApiClient.inbound({ itemid: itemId, slot, expirydate: expiry, initialcount: qty });
+  document.getElementById('inbound-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = readInboundForm();
+    if (!payload) return;
+
+    const res = await ApiClient.stageInbound(payload);
     if (!res.ok) {
       showToast(res.error, 'error');
       return;
     }
     document.getElementById('in-slot').value = '';
-    showToast(`Đã nhập lô #${res.data.batch.batchid} (+${qty}) và ghi vào Stack Undo`, 'success');
+    document.getElementById('in-batchid').value = '';
+    showToast(`Đã đưa lô #${res.data.staged.batchid} vào giỏ phiếu nhập`, 'success');
+    await refreshInboundCart();
+  });
+
+  document.getElementById('btn-fast-inbound').addEventListener('click', async () => {
+    const payload = readInboundForm();
+    if (!payload) return;
+
+    const res = await ApiClient.inbound(payload);
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    document.getElementById('in-slot').value = '';
+    document.getElementById('in-batchid').value = '';
+    showToast(`Đã nhập thẳng lô #${res.data.batch.batchid} (+${payload.initialcount}) vào kho`, 'success');
+    await refreshAll();
+  });
+
+  document.getElementById('btn-undo-staging').addEventListener('click', async () => {
+    const res = await ApiClient.undoStagedInbound();
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    showToast(`Đã hoàn tác thao tác trên giỏ cho lô #${res.data.undone.batch.batchid}`, 'success');
+    await refreshInboundCart();
+  });
+
+  document.getElementById('btn-commit-inbound').addEventListener('click', async () => {
+    const res = await ApiClient.commitInbound();
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    showToast(`Đã chốt ${res.data.committedCount} lô từ giỏ vào MinHeap & ExpiryIndex`, 'success');
     await refreshAll();
   });
 
@@ -606,7 +835,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast(`Đã hoàn tác lô #${res.data.undone.batch.batchid} từ Stack`, 'success');
+    showToast(`Đã hoàn tác lô #${res.data.undone.batch.batchid} khỏi kho`, 'success');
     await refreshAll();
   });
 
@@ -615,7 +844,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const row = document.createElement('div');
     row.className = 'order-line-row';
     const opts = state.items
-      .map((it) => `<option value="${it.itemid}">#${it.itemid} — ${escHtml(it.itemname)} (Tồn: ${it.totalcount})</option>`)
+      .map((it) => `<option value="${it.itemid}">${escHtml(formatOptionLabel(it))}</option>`)
       .join('');
     row.innerHTML = `
       <select class="select order-line-item-select" aria-label="Chọn vật tư">${opts}</select>
@@ -710,6 +939,39 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('viz-item-select').addEventListener('change', (e) => {
     state.selectedHeapItemId = Number(e.target.value);
     refreshViz();
+  });
+
+  document.getElementById('btn-run-selftest').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-run-selftest');
+    const badge = document.getElementById('selftest-badge');
+    const resBox = document.getElementById('selftest-results');
+    btn.disabled = true;
+    btn.textContent = 'Đang chạy Self-Test C++...';
+    const res = await ApiClient.runSelfTest();
+    btn.disabled = false;
+    btn.textContent = 'Chạy Self-Test DSA (4/4)';
+
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+    const { allPassed, passedCount, totalCount, tests } = res.data;
+    badge.className = allPassed ? 'badge badge-ok' : 'badge badge-danger';
+    badge.textContent = `${passedCount}/${totalCount} PASS`;
+
+    resBox.innerHTML = `<div class="selftest-list">${(tests || [])
+      .map(
+        (t) => `
+      <div class="selftest-item">
+        <div>
+          <strong>${escHtml(t.name)}</strong>
+          <div class="card-sub">${escHtml(t.detail)}</div>
+        </div>
+        <span class="badge ${t.passed ? 'badge-ok' : 'badge-danger'}">${t.passed ? 'PASS' : 'FAIL'}</span>
+      </div>`
+      )
+      .join('')}</div>`;
+    showToast(`Self-Test hoàn tất: ${passedCount}/${totalCount} PASS`, allPassed ? 'success' : 'error');
   });
 
   document.getElementById('bench-scale-select').addEventListener('change', (e) => {

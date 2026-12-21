@@ -493,6 +493,12 @@
   border-radius: 9px;
 }
 
+.btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .btn-block {
   width: 100%;
 }
@@ -738,9 +744,49 @@ tbody tr.row-selected {
 
 .order-line-row {
   display: grid;
-  grid-template-columns: 1.6fr 0.8fr auto;
+  grid-template-columns: minmax(0, 1fr) 78px auto;
   gap: 8px;
   align-items: center;
+}
+
+.order-line-item-select {
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Inline Edit Box & Self-Test List */
+.inline-edit-box {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  padding: 12px;
+  margin-top: 10px;
+  margin-bottom: 12px;
+}
+
+.selftest-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 820px) {
+  .selftest-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.selftest-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
 }
 
 /* DSA Visualizers */
@@ -756,6 +802,8 @@ tbody tr.row-selected {
 .viz-canvas svg {
   display: block;
   margin: 0 auto;
+  max-width: 100%;
+  height: auto;
 }
 
 .heap-node-group {
