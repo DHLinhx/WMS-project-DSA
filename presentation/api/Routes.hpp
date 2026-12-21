@@ -8,6 +8,7 @@
 #include "../../core/ds/DynamicArray.hpp"
 #include "../../core/ds/ExpiryIndex.hpp"
 #include "../../core/ds/Stack.hpp"
+#include "../../core/ds/Trie.hpp"
 #include "../../core/ds/hashtable.hpp"
 #include "../../core/model/applyorder.hpp"
 #include "../../core/model/batch.hpp"
@@ -41,6 +42,7 @@ private:
   HashTable<int, Batch *> batchTable_;
   HashTable<int, BatchMinHeap *> itemHeaps_;
   ExpiryIndex expiryIndex_;
+  Trie nameTrie_;
 
   Stack<OrderAction> undoStack_;
   DynamicArray<OrderAction> undoMirror_;
@@ -61,7 +63,7 @@ private:
   HttpResponse handleHealth() const;
   HttpResponse handleGetItems(const HttpRequest &req) const;
   HttpResponse handlePrefixItems(const HttpRequest &req) const;
-  HttpResponse handleGetItemById(int itemId);
+  HttpResponse handleGetItemById(int itemId) const;
   HttpResponse handleCreateItem(const HttpRequest &req);
   HttpResponse handleGetBatches(const HttpRequest &req) const;
   HttpResponse handleInbound(const HttpRequest &req);

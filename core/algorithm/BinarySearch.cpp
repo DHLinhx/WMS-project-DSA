@@ -2,7 +2,7 @@
 using namespace std;
 
 int BinarySearch::findItemById(const DynamicArray<Item> &sortedItems,
-                               int targetId) {
+                               int targetId) const {
   int low = 0;
   int high = sortedItems.size() - 1;
 
@@ -20,7 +20,7 @@ int BinarySearch::findItemById(const DynamicArray<Item> &sortedItems,
 }
 
 int BinarySearch::lowerBoundByExpiry(const DynamicArray<Batch> &sortedBatches,
-                                     int fromDate) {
+                                     int fromDate) const {
   int low = 0;
   int high = sortedBatches.size() - 1;
   int ans = sortedBatches.size();
