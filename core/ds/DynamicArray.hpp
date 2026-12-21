@@ -1,6 +1,7 @@
 #ifndef DYNAMIC_ARRAY_HPP
 #define DYNAMIC_ARRAY_HPP
 
+#include <initializer_list>
 #include <stdexcept>
 
 template <typename T> class DynamicArray {
@@ -31,6 +32,20 @@ public:
     data_ = new T[cap_];
   }
 
+  // 1b. Khoi tao tu danh sach ngoac nhon, vi du: {{1, 10}, {2, 20}}
+  DynamicArray(std::initializer_list<T> list) {
+    size_ = 0;
+    cap_ = 4;
+    if ((int)list.size() > cap_) {
+      cap_ = (int)list.size();
+    }
+    data_ = new T[cap_];
+    for (const T &x : list) {
+      data_[size_] = x;
+      size_++;
+    }
+  }
+
   // 2. Copy Constructor: tao mang moi doc lap, tranh dung chung con tro
   DynamicArray(const DynamicArray &other) {
     size_ = other.size_;
@@ -57,9 +72,7 @@ public:
   }
 
   // 4. Destructor: giai phong bo nho khi mang ket thuc vong doi
-  ~DynamicArray() {
-    delete[] data_;
-  }
+  ~DynamicArray() { delete[] data_; }
 
   // Them phan tu vao cuoi mang: O(1) khau hao
   void push_back(const T &value) {

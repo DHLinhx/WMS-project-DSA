@@ -40,11 +40,11 @@ const DsaVisualizer = (() => {
     const count = nodes.length;
     const levels = Math.floor(Math.log2(count)) + 1;
     const maxLeaves = Math.pow(2, levels - 1);
-    const nodeW = 132;
-    const nodeH = 56;
-    const width = Math.max(580, maxLeaves * 148 + 40);
-    const levelH = 90;
-    const height = Math.max(195, levels * levelH + 26);
+    const nodeW = 136;
+    const nodeH = 64;
+    const width = Math.max(580, maxLeaves * 152 + 40);
+    const levelH = 96;
+    const height = Math.max(206, levels * levelH + 28);
 
     const coords = nodes.map((n, idx) => {
       const lv = Math.floor(Math.log2(idx + 1));
@@ -54,7 +54,7 @@ const DsaVisualizer = (() => {
       return {
         ...n,
         x: stepX * (posInLv + 0.5),
-        y: 38 + lv * levelH,
+        y: 42 + lv * levelH,
       };
     });
 
@@ -82,9 +82,9 @@ const DsaVisualizer = (() => {
       nodesSvg += `
         <g class="heap-node-group" data-idx="${n.index}" tabindex="0" role="button" aria-label="Nút ${n.index}, lô ${n.batchid}, hạn ${fmtDate(n.expirydate)}, tồn ${n.allowcount}">
           <rect x="${n.x - nodeW / 2}" y="${n.y - nodeH / 2}" width="${nodeW}" height="${nodeH}" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${isRoot ? 2 : 1.5}" />
-          <text x="${n.x}" y="${n.y - 8}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="${titleColor}">[${n.index}] #${n.batchid}${isRoot ? ' · FEFO' : ''}</text>
-          <text x="${n.x}" y="${n.y + 9}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#111315">${fmtDate(n.expirydate)}</text>
-          <text x="${n.x}" y="${n.y + 23}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" fill="#525860">Kệ ${escHtml(n.slot)} · SL ${n.allowcount}</text>
+          <text x="${n.x}" y="${n.y - 11}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="${titleColor}">[${n.index}] #${n.batchid}${isRoot ? ' · FEFO' : ''}</text>
+          <text x="${n.x}" y="${n.y + 6}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#111315">${fmtDate(n.expirydate)}</text>
+          <text x="${n.x}" y="${n.y + 22}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" fill="#525860">Kệ ${escHtml(n.slot)} · SL ${n.allowcount}</text>
         </g>`;
     });
 
@@ -155,10 +155,11 @@ const DsaVisualizer = (() => {
       return;
     }
 
-    const colW = 148;
-    const width = Math.max(540, items.length * colW + 48);
+    const colW = 140;
+    const nodeW = 108;
+    const width = Math.max(440, items.length * colW + 24);
     const height = 212;
-    const topY = 24;
+    const topY = 22;
     const botY = 128;
 
     let defs = `
@@ -173,30 +174,28 @@ const DsaVisualizer = (() => {
 
     let elements = '';
     items.forEach((entry, idx) => {
-      const x = 32 + idx * colW;
-      const centerX = x + 56;
+      const x = 18 + idx * colW;
+      const centerX = x + nodeW / 2;
       const ord = entry.value || {};
-      // Dark Charcoal HashTable Entry
       elements += `
-        <rect x="${x + 6}" y="${topY}" width="100" height="46" rx="10" fill="#181A1B" />
+        <rect x="${x + 6}" y="${topY}" width="96" height="46" rx="10" fill="#181A1B" />
         <text x="${centerX}" y="${topY + 19}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#C2EBD8">Key: ${escHtml(entry.id)}</text>
         <text x="${centerX}" y="${topY + 35}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10" fill="#9CA3AF">Hash &rarr; Node*</text>
         <line x1="${centerX}" y1="${topY + 46}" x2="${centerX}" y2="${botY - 6}" stroke="#181A1B" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrowInk)" />
       `;
-      // Mist / Mint DoublyLinkedList Node
       const isHead = idx === 0;
       elements += `
-        <rect x="${x}" y="${botY}" width="112" height="60" rx="12" fill="${isHead ? '#C2EBD8' : '#FFFFFF'}" stroke="${isHead ? '#111315' : '#CBD2DA'}" stroke-width="${isHead ? 2 : 1.5}" />
-        <text x="${centerX}" y="${botY + 19}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700" fill="#111315">#${escHtml(ord.applyid)}${isHead ? ' (HEAD)' : ''}</text>
-        <text x="${centerX}" y="${botY + 35}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10.5" fill="#111315">${escHtml(ord.requesterid)}</text>
-        <text x="${centerX}" y="${botY + 50}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#525860">${(ord.items || []).length} dòng VT</text>
+        <rect x="${x}" y="${botY}" width="${nodeW}" height="60" rx="12" fill="${isHead ? '#C2EBD8' : '#FFFFFF'}" stroke="${isHead ? '#111315' : '#CBD2DA'}" stroke-width="${isHead ? 2 : 1.5}" />
+        <text x="${centerX}" y="${botY + 19}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" fill="#111315">#${escHtml(ord.applyid)}${isHead ? ' (HEAD)' : ''}</text>
+        <text x="${centerX}" y="${botY + 35}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="10" fill="#111315">${escHtml(ord.requesterid)}</text>
+        <text x="${centerX}" y="${botY + 50}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.8" fill="#525860">${(ord.items || []).length} dòng VT</text>
       `;
 
       if (idx + 1 < items.length) {
-        const nextX = 32 + (idx + 1) * colW;
+        const nextX = 18 + (idx + 1) * colW;
         elements += `
-          <line x1="${x + 112}" y1="${botY + 23}" x2="${nextX - 4}" y2="${botY + 23}" stroke="#181A1B" stroke-width="1.6" marker-end="url(#arrowInk)" />
-          <line x1="${nextX}" y1="${botY + 38}" x2="${x + 116}" y2="${botY + 38}" stroke="#525860" stroke-width="1.3" marker-end="url(#arrowMuted)" />
+          <line x1="${x + nodeW}" y1="${botY + 23}" x2="${nextX - 4}" y2="${botY + 23}" stroke="#181A1B" stroke-width="1.6" marker-end="url(#arrowInk)" />
+          <line x1="${nextX}" y1="${botY + 38}" x2="${x + nodeW + 4}" y2="${botY + 38}" stroke="#525860" stroke-width="1.3" marker-end="url(#arrowMuted)" />
         `;
       }
     });
@@ -204,7 +203,7 @@ const DsaVisualizer = (() => {
     svgEl.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Sơ đồ CancellableQueue kết hợp HashTable và DoublyLinkedList">${defs}${elements}</svg>`;
   }
 
-  function renderHashTableStats(containerEl, htData, expiryCount) {
+  function renderHashTableStats(containerEl, htData, expiryCount, trieData) {
     if (!htData) return;
     const lf = Number(htData.loadFactor || 0);
     const pct = Math.min(100, Math.round(lf * 100));
@@ -212,12 +211,8 @@ const DsaVisualizer = (() => {
     containerEl.innerHTML = `
       <div class="lookup-metrics">
         <div class="metric-pill">
-          <strong>Số phần tử (size)</strong>
-          <span>${fmtNum(htData.size)} mặt hàng</span>
-        </div>
-        <div class="metric-pill">
-          <strong>Số bucket (capacity)</strong>
-          <span>${fmtNum(htData.bucketCount)} buckets</span>
+          <strong>HashTable (vật tư / bucket)</strong>
+          <span>${fmtNum(htData.size)} mục / ${fmtNum(htData.bucketCount)} buckets</span>
         </div>
         <div class="metric-pill">
           <strong>Hệ số tải (Load Factor)</strong>
@@ -227,10 +222,14 @@ const DsaVisualizer = (() => {
           <strong>ExpiryIndex (Red-Black Tree)</strong>
           <span>${fmtNum(expiryCount)} lô được đánh chỉ mục</span>
         </div>
+        <div class="metric-pill">
+          <strong>Trie Tìm Tiền Tố</strong>
+          <span>${fmtNum(trieData?.size ?? htData.size)} tên &bull; ${fmtNum(trieData?.nodeCount ?? 0)} nút</span>
+        </div>
       </div>
       <div style="margin-top: 8px;">
         <div style="display:flex; justify-content:space-between; font-size:0.78rem; color: var(--ink-muted);">
-          <span>Tải hiện tại (${pct}%)</span>
+          <span>Tải HashTable hiện tại (${pct}%)</span>
           <span>Mức Rehash: 75%</span>
         </div>
         <div class="meter-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Load factor của HashTable">

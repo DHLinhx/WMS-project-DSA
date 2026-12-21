@@ -7,9 +7,9 @@
 
 class BinarySearch {
 public:
-  int findItemById(const DynamicArray<Item> &sortedItems, int targetId);
+  int findItemById(const DynamicArray<Item> &sortedItems, int targetId) const;
   int lowerBoundByExpiry(const DynamicArray<Batch> &sortedBatches,
-                         int fromDate);
+                         int fromDate) const;
 };
 
 #endif
