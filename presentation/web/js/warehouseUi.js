@@ -1,45 +1,61 @@
 document.addEventListener('DOMContentLoaded', () => {
-  const { escHtml, fmtDate, fmtNum } = DsaVisualizer;
+  const { escHtml, fmtDate, dateInputToInt, shiftDaysDateInput, fmtNum } = DsaVisualizer;
 
   const TAB_META = {
+    overview: {
+      title: 'Tổng quan kho hàng',
+      sub: 'Theo dõi tồn kho, đơn chờ xuất FIFO và cảnh báo hạn sử dụng theo thời gian thực.',
+    },
     inventory: {
-      bold: 'Kho Vật Tư',
-      light: 'Trong RAM',
-      sub: 'Chọn một vật tư bên trái để xem chi tiết lô FEFO, sửa thông tin hoặc đối chiếu HashTable vs BinarySearch.',
+      title: 'Hàng hóa & Tồn kho',
+      sub: 'Tìm kiếm nhanh theo tên hoặc mã, lọc trạng thái và bấm vào vật tư để xem chi tiết lô FEFO.',
     },
     inbound: {
-      bold: 'Nhập Kho',
-      light: 'InboundService',
-      sub: 'Đưa lô vào Giỏ phiếu nhập (DoublyLinkedList), hoàn tác O(1) qua Stack và chốt đồng bộ vào RAM.',
+      title: 'Nhập kho theo lô',
+      sub: 'Đưa lô vào phiếu tạm để kiểm tra, hoàn tác nếu sai và xác nhận nhập kho đồng bộ.',
     },
     orders: {
-      bold: 'Đơn Xuất',
-      light: 'Điều Phối FEFO',
-      sub: 'Duyệt FIFO từ CancellableQueue và tự động trừ lô hết hạn sớm nhất bằng FefoDispatcher.',
+      title: 'Quản lý đơn xuất kho',
+      sub: 'Lọc theo trạng thái đơn, duyệt xuất FIFO tự động chọn lô hết hạn gần nhất (FEFO).',
     },
     alerts: {
-      bold: 'Cảnh Báo',
-      light: 'ExpiryAlertService',
-      sub: 'Kiểm tra lô quá hạn (< hôm nay), lô sắp hết hạn [from..to] và Top-K thiếu hàng bằng MinHeap.',
+      title: 'Cảnh báo kho & Hạn dùng',
+      sub: 'Theo dõi mặt hàng sắp hết tồn, lô sắp hết hạn và các lô đã quá hạn sử dụng.',
     },
     viz: {
-      bold: 'Cấu Trúc DSA',
-      light: 'Test & Benchmark',
-      sub: 'Quan sát MinHeap, CancellableQueue, Load Factor, Trie, chạy Self-Test 4/4 và Benchmark 10k/100k.',
+      title: 'Sơ đồ DSA, Self-Test & Benchmark',
+      sub: 'Trực quan hóa cấu trúc dữ liệu trong RAM, chạy kiểm thử C++ 4/4 và đo tốc độ 10k vs 100k.',
     },
   };
 
   const state = {
+    activeTab: 'overview',
     items: [],
+    itemMap: {},
     sort: 'id',
     prefixQuery: '',
+    stockFilter: 'all',
+    categoryFilter: 'all',
     selectedItemId: null,
     editOpen: false,
+
+    pendingQueue: null,
+    processedOrders: [],
+    outOrders: [],
+    orderStatusFilter: 'all',
+    orderTextFilter: '',
+    selectedOrderId: null,
+
+    alertsData: null,
+    alertViewFilter: 'all',
+
     viz: null,
+    vizView: 'all',
     selectedHeapItemId: null,
     benchmarkRows: [],
   };
 
+  // ---------- Toast & Form Validation ----------
   let toastTimer = null;
   function showToast(msg, type = 'info') {
     const el = document.getElementById('toast');
@@ -77,9 +93,57 @@ document.addEventListener('DOMContentLoaded', () => {
     return true;
   }
 
-  // Dark Rail Tab Switching
+  // ---------- Mobile Sidebar ----------
+  const sidebarEl = document.getElementById('sidebar');
+  const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+  function closeMobileMenu() {
+    sidebarEl.classList.remove('open');
+    sidebarBackdrop.classList.remove('open');
+  }
+  document.getElementById('btn-mobile-menu').addEventListener('click', () => {
+    sidebarEl.classList.toggle('open');
+    sidebarBackdrop.classList.toggle('open');
+  });
+  sidebarBackdrop.addEventListener('click', closeMobileMenu);
+
+  // ---------- Slide-Over Drawer Manager ----------
+  const DRAWER_IDS = ['drawer-add-item', 'drawer-item-detail', 'drawer-create-order', 'drawer-order-detail'];
+  const drawerBackdrop = document.getElementById('drawer-backdrop');
+
+  function closeAllDrawers() {
+    DRAWER_IDS.forEach((id) => {
+      const d = document.getElementById(id);
+      if (d) d.hidden = true;
+    });
+    drawerBackdrop.hidden = true;
+  }
+
+  function openDrawer(drawerId) {
+    DRAWER_IDS.forEach((id) => {
+      const d = document.getElementById(id);
+      if (d) d.hidden = id !== drawerId;
+    });
+    drawerBackdrop.hidden = false;
+  }
+
+  drawerBackdrop.addEventListener('click', closeAllDrawers);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAllDrawers();
+      closeMobileMenu();
+    }
+  });
+
+  ['btn-close-add-item', 'btn-cancel-add-item', 'btn-close-item-detail',
+   'btn-close-create-order', 'btn-cancel-create-order', 'btn-close-order-detail'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.addEventListener('click', closeAllDrawers);
+  });
+
+  // ---------- Navigation Tabs ----------
   const tabBtns = Array.from(document.querySelectorAll('.tab-btn'));
   function activateTab(tabName) {
+    state.activeTab = tabName;
     tabBtns.forEach((btn) => {
       const active = btn.dataset.tab === tabName;
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
@@ -88,10 +152,10 @@ document.addEventListener('DOMContentLoaded', () => {
       if (panel) panel.hidden = !active;
     });
 
-    const meta = TAB_META[tabName] || TAB_META.inventory;
-    document.getElementById('ws-title-bold').textContent = meta.bold;
-    document.getElementById('ws-title-light').textContent = meta.light;
-    document.getElementById('ws-subtitle').textContent = meta.sub;
+    const meta = TAB_META[tabName] || TAB_META.overview;
+    document.getElementById('page-title').textContent = meta.title;
+    document.getElementById('page-subtitle').textContent = meta.sub;
+    closeMobileMenu();
 
     if (tabName === 'viz') refreshViz();
     if (tabName === 'alerts') refreshAlerts();
@@ -101,9 +165,9 @@ document.addEventListener('DOMContentLoaded', () => {
   tabBtns.forEach((btn, idx) => {
     btn.addEventListener('click', () => activateTab(btn.dataset.tab));
     btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const step = e.key === 'ArrowDown' ? 1 : -1;
         const nextIdx = (idx + step + tabBtns.length) % tabBtns.length;
         tabBtns[nextIdx].focus();
         activateTab(tabBtns[nextIdx].dataset.tab);
@@ -111,27 +175,31 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  document.getElementById('btn-back-inventory').addEventListener('click', () => activateTab('inventory'));
-  document.getElementById('btn-open-viz').addEventListener('click', () => activateTab('viz'));
-
-  // Collapsible Add Item Card
-  const addItemCard = document.getElementById('add-item-card');
-  document.getElementById('btn-toggle-add-item').addEventListener('click', () => {
-    activateTab('inventory');
-    addItemCard.hidden = !addItemCard.hidden;
-    if (!addItemCard.hidden) {
-      document.getElementById('new-item-name').focus();
-    }
-  });
-  document.getElementById('btn-close-add-item').addEventListener('click', () => {
-    addItemCard.hidden = true;
-  });
-
+  // ---------- Helpers ----------
   function formatOptionLabel(it) {
-    return `#${it.itemid} — ${it.itemname} (Tồn: ${it.totalcount})`;
+    return `#${it.itemid} — ${it.itemname} (Tồn: ${it.totalcount} ${it.unit})`;
+  }
+
+  function itemNameLabel(itemId) {
+    const it = state.itemMap[itemId];
+    return it ? `#${itemId} ${it.itemname}` : `Vật tư #${itemId}`;
+  }
+
+  function openInboundForItem(itemId) {
+    closeAllDrawers();
+    activateTab('inbound');
+    const sel = document.getElementById('in-itemid');
+    if (sel && itemId) sel.value = String(itemId);
+    const slotInput = document.getElementById('in-slot');
+    if (slotInput) slotInput.focus();
   }
 
   function syncItemSelects(items) {
+    state.itemMap = {};
+    items.forEach((it) => {
+      state.itemMap[it.itemid] = it;
+    });
+
     const inSel = document.getElementById('in-itemid');
     const vizSel = document.getElementById('viz-item-select');
     const prevIn = inSel.value;
@@ -145,7 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (prevIn && items.some((x) => String(x.itemid) === String(prevIn))) inSel.value = prevIn;
     if (prevViz && items.some((x) => String(x.itemid) === String(prevViz))) {
-      vizSel.value = prevViz;
+      vizSel.value = String(prevViz);
       state.selectedHeapItemId = Number(prevViz);
     } else if (items.length > 0) {
       state.selectedHeapItemId = items[0].itemid;
@@ -159,193 +227,298 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function highlightSelectedRow() {
-    document.querySelectorAll('#items-tbody tr[data-id]').forEach((tr) => {
-      tr.classList.toggle('row-selected', Number(tr.dataset.id) === Number(state.selectedItemId));
+  // ---------- Global Quick Search & Topbar Drawers ----------
+  document.getElementById('global-search-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = document.getElementById('global-search-input').value.trim();
+    activateTab('inventory');
+    state.prefixQuery = q;
+    state.stockFilter = 'all';
+    state.categoryFilter = 'all';
+    document.getElementById('prefix-input').value = q;
+    syncStatusChips();
+    await refreshItems();
+
+    if (/^\d+$/.test(q) && Number(q) > 0) {
+      openItemDetailDrawer(Number(q));
+    }
+  });
+
+  document.getElementById('btn-open-add-item').addEventListener('click', () => {
+    openDrawer('drawer-add-item');
+    document.getElementById('new-item-name').focus();
+  });
+
+  function openCreateOrderDrawer() {
+    if (document.getElementById('order-lines').children.length === 0) {
+      addOrderLineRow(state.items[0]?.itemid || 1001, 20);
+    }
+    openDrawer('drawer-create-order');
+    document.getElementById('ord-requester').focus();
+  }
+  document.getElementById('btn-open-create-order').addEventListener('click', openCreateOrderDrawer);
+  document.getElementById('btn-orders-new').addEventListener('click', openCreateOrderDrawer);
+
+  // ---------- Inventory Table, Chips & Item Detail Drawer ----------
+  function renderCategoryChips() {
+    const box = document.getElementById('inv-category-chips');
+    const cats = [];
+    state.items.forEach((it) => {
+      if (it.category && !cats.includes(it.category)) cats.push(it.category);
     });
+    const allCats = ['all', ...cats];
+    box.innerHTML = allCats
+      .map((c) => {
+        const active = state.categoryFilter === c;
+        const label = c === 'all' ? 'Mọi nhóm' : c;
+        return `<button type="button" class="filter-chip ${active ? 'active' : ''}" data-cat="${escHtml(c)}">${escHtml(label)}</button>`;
+      })
+      .join('');
+    box.querySelectorAll('.filter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.categoryFilter = btn.dataset.cat;
+        renderCategoryChips();
+        renderFilteredInventory();
+      });
+    });
+  }
+
+  function syncStatusChips() {
+    document.querySelectorAll('#inv-status-chips .filter-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.stockFilter === state.stockFilter);
+    });
+  }
+
+  document.querySelectorAll('#inv-status-chips .filter-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.stockFilter = btn.dataset.stockFilter;
+      syncStatusChips();
+      renderFilteredInventory();
+    });
+  });
+
+  function renderFilteredInventory() {
+    const source = state.prefixQuery.trim() ? (state.searchedItems || []) : state.items;
+    const filtered = source.filter((it) => {
+      if (state.stockFilter === 'low' && !it.isLowStock) return false;
+      if (state.stockFilter === 'ok' && it.isLowStock) return false;
+      if (state.categoryFilter !== 'all' && it.category !== state.categoryFilter) return false;
+      return true;
+    });
+
+    document.getElementById('inv-count-label').textContent = `${filtered.length} vật tư`;
+    renderItemsTable(filtered);
   }
 
   function renderItemsTable(items) {
     const tbody = document.getElementById('items-tbody');
     if (!items || items.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">Không tìm thấy vật tư phù hợp.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Không tìm thấy vật tư phù hợp với bộ lọc.</td></tr>';
       return;
     }
+
     tbody.innerHTML = items
       .map((it) => {
         const selected = Number(state.selectedItemId) === Number(it.itemid);
+        const ratioBase = Math.max(1, it.remindthreshold * 2);
+        const pct = Math.min(100, Math.round((it.totalcount / ratioBase) * 100));
+        const fillCls = it.totalcount <= 0 ? 'zero' : it.isLowStock ? 'low' : '';
         const badge = it.isLowStock
-          ? '<span class="badge badge-warn">&#9650; Thiếu hàng</span>'
-          : '<span class="badge badge-ok">&#10003; Đủ tồn</span>';
+          ? '<span class="badge badge-warn">Thiếu hàng</span>'
+          : '<span class="badge badge-ok">Đủ tồn</span>';
+
         return `
-          <tr class="clickable-row ${selected ? 'row-selected' : ''}" data-id="${it.itemid}" tabindex="0" aria-label="Xem chi tiết vật tư ${it.itemid} ${escHtml(it.itemname)}">
+          <tr class="clickable-row ${selected ? 'row-selected' : ''}" data-id="${it.itemid}" tabindex="0">
             <td class="mono">#${it.itemid}</td>
             <td><strong>${escHtml(it.itemname)}</strong></td>
-            <td>${escHtml(it.category)}</td>
-            <td class="text-right mono">${fmtNum(it.price)}</td>
-            <td class="text-right mono"><strong>${fmtNum(it.totalcount)}</strong></td>
-            <td class="text-right mono">${fmtNum(it.remindthreshold)}</td>
+            <td><span class="badge badge-neutral">${escHtml(it.category)}</span></td>
+            <td>${escHtml(it.unit)}</td>
+            <td class="text-right mono">${fmtNum(it.price)} đ</td>
+            <td class="stock-cell">
+              <div class="mono" style="font-size:0.8rem;"><strong>${fmtNum(it.totalcount)}</strong> / ${fmtNum(it.remindthreshold)}</div>
+              <div class="stock-bar-track"><div class="stock-bar-fill ${fillCls}" style="width:${pct}%"></div></div>
+            </td>
             <td>${badge}</td>
+            <td class="text-right">
+              <div class="btn-row" style="justify-content:flex-end;">
+                <button type="button" class="btn btn-outline btn-sm btn-view-item" data-id="${it.itemid}">Chi tiết</button>
+                <button type="button" class="btn btn-primary btn-sm btn-in-item" data-id="${it.itemid}">+ Nhập lô</button>
+              </div>
+            </td>
           </tr>`;
       })
       .join('');
 
     tbody.querySelectorAll('tr[data-id]').forEach((tr) => {
       const id = Number(tr.dataset.id);
-      tr.addEventListener('click', () => {
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
         state.editOpen = false;
-        runLookup(id);
+        openItemDetailDrawer(id);
       });
       tr.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           state.editOpen = false;
-          runLookup(id);
+          openItemDetailDrawer(id);
         }
       });
+    });
+
+    tbody.querySelectorAll('.btn-view-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.editOpen = false;
+        openItemDetailDrawer(Number(btn.dataset.id));
+      });
+    });
+
+    tbody.querySelectorAll('.btn-in-item').forEach((btn) => {
+      btn.addEventListener('click', () => openInboundForItem(Number(btn.dataset.id)));
     });
   }
 
   async function refreshItems() {
     const q = state.prefixQuery.trim();
-    const res = q ? await ApiClient.prefixItems(q) : await ApiClient.getItems(state.sort);
-    if (!res.ok) {
-      showToast(res.error, 'error');
-      return;
-    }
     if (!q) {
-      state.items = res.data.items || [];
-      if (state.selectedItemId === null && state.items.length > 0) {
-        state.selectedItemId = state.items[0].itemid;
+      const res = await ApiClient.getItems(state.sort);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
       }
+      state.items = res.data.items || [];
+      state.searchedItems = null;
       syncItemSelects(state.items);
+      renderCategoryChips();
+      document.getElementById('nav-badge-items').textContent = fmtNum(state.items.length);
+      renderFilteredInventory();
+    } else {
+      const res = await ApiClient.prefixItems(q);
+      if (!res.ok) {
+        showToast(res.error, 'error');
+        return;
+      }
+      state.searchedItems = res.data.items || [];
+      renderFilteredInventory();
     }
-    renderItemsTable(res.data.items || []);
   }
 
-  // Detail Inspector Card (MC1 + Inline Update Item)
-  async function runLookup(itemId) {
+  async function openItemDetailDrawer(itemId) {
     state.selectedItemId = itemId;
-    highlightSelectedRow();
-    document.getElementById('lookup-id').value = String(itemId);
-    const box = document.getElementById('lookup-result');
+    renderFilteredInventory();
+
+    const body = document.getElementById('drawer-item-body');
+    document.getElementById('drawer-item-title').textContent = `Chi tiết vật tư #${itemId}`;
+    document.getElementById('drawer-item-sub').textContent = 'Đang tải danh sách lô FEFO và kết quả tra cứu...';
+    body.innerHTML = '<p class="card-sub">Đang tải dữ liệu...</p>';
+    openDrawer('drawer-item-detail');
+
     const res = await ApiClient.getItem(itemId);
     if (!res.ok) {
-      box.innerHTML = `<div class="error-summary" role="alert">${escHtml(res.error)}</div>`;
+      body.innerHTML = `<div class="error-summary" role="alert">${escHtml(res.error)}</div>`;
       return;
     }
 
     const { item, batches, lookup } = res.data;
-    box.innerHTML = `
-      <div>
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-          <div>
-            <div class="mono" style="font-size:0.76rem; color:var(--ink-muted);">#${item.itemid} &middot; ${escHtml(item.category)}</div>
-            <h4 style="font-size:1.12rem; margin-top:2px;">${escHtml(item.itemname)}</h4>
-          </div>
-          <div class="btn-row" style="align-items:center;">
-            <span class="badge ${item.isLowStock ? 'badge-warn' : 'badge-ok'}">
-              ${item.isLowStock ? 'Cần nhập' : 'Ổn định'}
-            </span>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-edit-item">Sửa</button>
-          </div>
-        </div>
+    document.getElementById('drawer-item-title').textContent = item.itemname;
+    document.getElementById('drawer-item-sub').textContent = `Mã #${item.itemid} · Nhóm ${item.category} · ĐVT ${item.unit}`;
 
-        <div id="inline-edit-box" class="inline-edit-box" ${state.editOpen ? '' : 'hidden'}>
-          <div id="edit-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
-          <form id="edit-item-form" novalidate>
-            <div class="form-grid">
-              <div class="field full">
-                <label for="edit-item-name">Tên vật tư *</label>
-                <input id="edit-item-name" class="input" type="text" value="${escHtml(item.itemname)}" aria-describedby="err-edit-name" />
-                <span id="err-edit-name" class="field-error"></span>
-              </div>
-              <div class="field">
-                <label for="edit-item-cat">Nhóm</label>
-                <input id="edit-item-cat" class="input" type="text" value="${escHtml(item.category)}" />
-              </div>
-              <div class="field">
-                <label for="edit-item-unit">Đơn vị</label>
-                <input id="edit-item-unit" class="input" type="text" value="${escHtml(item.unit)}" />
-              </div>
-              <div class="field">
-                <label for="edit-item-price">Đơn giá</label>
-                <input id="edit-item-price" class="input mono" type="number" min="0" value="${item.price}" aria-describedby="err-edit-price" />
-                <span id="err-edit-price" class="field-error"></span>
-              </div>
-              <div class="field">
-                <label for="edit-item-thresh">Ngưỡng cảnh báo</label>
-                <input id="edit-item-thresh" class="input mono" type="number" min="0" value="${item.remindthreshold}" aria-describedby="err-edit-thresh" />
-                <span id="err-edit-thresh" class="field-error"></span>
-              </div>
+    body.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+        <span class="badge ${item.isLowStock ? 'badge-warn' : 'badge-ok'}">
+          ${item.isLowStock ? 'Thiếu hàng — Cần nhập thêm' : 'Tồn kho ổn định'}
+        </span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-edit-item">${state.editOpen ? 'Đóng chỉnh sửa' : 'Chỉnh sửa thông tin'}</button>
+      </div>
+
+      <div id="inline-edit-box" class="inline-edit-box" ${state.editOpen ? '' : 'hidden'}>
+        <div id="edit-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+        <form id="edit-item-form" novalidate>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="edit-item-name">Tên vật tư *</label>
+              <input id="edit-item-name" class="input" type="text" value="${escHtml(item.itemname)}" aria-describedby="err-edit-name" />
+              <span id="err-edit-name" class="field-error"></span>
             </div>
-            <div class="btn-row" style="margin-top: 10px;">
-              <button type="submit" class="btn btn-primary btn-sm">Lưu thay đổi</button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-edit-item">Hủy</button>
+            <div class="field">
+              <label for="edit-item-cat">Nhóm hàng</label>
+              <input id="edit-item-cat" class="input" type="text" value="${escHtml(item.category)}" />
             </div>
-          </form>
-        </div>
-
-        <div class="inspector-specs">
-          <span class="spec-chip">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /></svg>
-            Tồn <strong>${item.totalcount}</strong> ${escHtml(item.unit)}
-          </span>
-          <span class="spec-chip">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
-            Ngưỡng <strong>${item.remindthreshold}</strong>
-          </span>
-          <span class="spec-chip">
-            Giá <strong>${fmtNum(item.price)}</strong>đ
-          </span>
-        </div>
-
-        <div class="lookup-metrics">
-          <div class="metric-pill">
-            <strong>HashTable::find</strong>
-            <span>${lookup.hashFound ? 'Tìm thấy' : 'Trống'} &bull; O(1)</span>
+            <div class="field">
+              <label for="edit-item-unit">Đơn vị tính</label>
+              <input id="edit-item-unit" class="input" type="text" value="${escHtml(item.unit)}" />
+            </div>
+            <div class="field">
+              <label for="edit-item-price">Đơn giá (VND)</label>
+              <input id="edit-item-price" class="input mono" type="number" min="0" value="${item.price}" aria-describedby="err-edit-price" />
+              <span id="err-edit-price" class="field-error"></span>
+            </div>
+            <div class="field">
+              <label for="edit-item-thresh">Ngưỡng cảnh báo</label>
+              <input id="edit-item-thresh" class="input mono" type="number" min="0" value="${item.remindthreshold}" aria-describedby="err-edit-thresh" />
+              <span id="err-edit-thresh" class="field-error"></span>
+            </div>
           </div>
-          <div class="metric-pill">
-            <strong>BinarySearch</strong>
-            <span>idx = ${lookup.binaryIndex} &bull; O(log n)</span>
+          <div class="btn-row" style="margin-top:10px;">
+            <button type="submit" class="btn btn-primary btn-sm">Lưu thay đổi</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-edit-item">Hủy</button>
           </div>
-        </div>
+        </form>
+      </div>
 
-        <div class="table-wrap" style="max-height:170px; margin-bottom:12px;">
-          <table>
-            <thead>
-              <tr><th>Lô</th><th>Kệ</th><th>Hạn dùng</th><th class="text-right">Còn / Gốc</th></tr>
-            </thead>
-            <tbody>
-              ${
-                batches.length === 0
-                  ? '<tr><td colspan="4" class="empty-state">Chưa có lô hàng.</td></tr>'
-                  : batches
-                      .map(
-                        (b) => `
-                    <tr>
-                      <td class="mono">#${b.batchid}</td>
-                      <td class="mono">${escHtml(b.slot)}</td>
-                      <td class="mono">${fmtDate(b.expirydate)}</td>
-                      <td class="text-right mono">${b.allowcount}/${b.initialcount}</td>
-                    </tr>`
-                      )
-                      .join('')
-              }
-            </tbody>
-          </table>
-        </div>
+      <div class="info-strip">
+        <span>Tồn khả dụng: <strong>${fmtNum(item.totalcount)} ${escHtml(item.unit)}</strong></span>
+        <span>Ngưỡng báo: <strong>${fmtNum(item.remindthreshold)}</strong></span>
+        <span>Đơn giá: <strong>${fmtNum(item.price)} đ</strong></span>
+      </div>
 
-        <button type="button" class="btn btn-primary btn-block" id="btn-inspector-heap">Xem Cây MinHeap FEFO (#${item.itemid})</button>
-      </div>`;
+      <div class="metric-grid-2">
+        <div class="metric-pill">
+          <strong>HashTable::find (O(1))</strong>
+          <span>${lookup.hashFound ? 'Tìm thấy trực tiếp' : 'Trống'}</span>
+        </div>
+        <div class="metric-pill">
+          <strong>BinarySearch (O(log n))</strong>
+          <span>Vị trí idx = ${lookup.binaryIndex}</span>
+        </div>
+      </div>
+
+      <h3 class="card-title" style="margin: 12px 0 8px;">Danh sách lô hàng theo thứ tự xuất (FEFO)</h3>
+      <div class="table-wrap" style="max-height: 260px;">
+        <table>
+          <thead>
+            <tr><th>Mã lô</th><th>Kệ</th><th>Hạn sử dụng</th><th class="text-right">Còn / Gốc</th></tr>
+          </thead>
+          <tbody>
+            ${
+              batches.length === 0
+                ? '<tr><td colspan="4" class="empty-state">Chưa có lô hàng nào trong kho.</td></tr>'
+                : batches
+                    .map(
+                      (b, idx) => `
+                  <tr class="${idx === 0 && b.allowcount > 0 ? 'row-selected' : ''}">
+                    <td class="mono">#${b.batchid}${idx === 0 && b.allowcount > 0 ? ' <span class="badge badge-ok">Xuất trước</span>' : ''}</td>
+                    <td class="mono">${escHtml(b.slot)}</td>
+                    <td class="mono">${fmtDate(b.expirydate)}</td>
+                    <td class="text-right mono">${b.allowcount} / ${b.initialcount}</td>
+                  </tr>`
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+    `;
 
     document.getElementById('btn-toggle-edit-item').addEventListener('click', () => {
       state.editOpen = !state.editOpen;
       document.getElementById('inline-edit-box').hidden = !state.editOpen;
+      document.getElementById('btn-toggle-edit-item').textContent = state.editOpen ? 'Đóng chỉnh sửa' : 'Chỉnh sửa thông tin';
     });
+
     document.getElementById('btn-cancel-edit-item').addEventListener('click', () => {
       state.editOpen = false;
       document.getElementById('inline-edit-box').hidden = true;
+      document.getElementById('btn-toggle-edit-item').textContent = 'Chỉnh sửa thông tin';
     });
 
     document.getElementById('edit-item-form').addEventListener('submit', async (e) => {
@@ -375,33 +548,44 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       state.editOpen = false;
-      showToast(`Đã cập nhật vật tư #${item.itemid} và đồng bộ Trie`, 'success');
+      showToast(`Đã cập nhật "${nameVal}" và đồng bộ chỉ mục tìm kiếm`, 'success');
       await refreshAll();
-    });
-
-    document.getElementById('btn-inspector-heap').addEventListener('click', () => {
-      state.selectedHeapItemId = item.itemid;
-      document.getElementById('viz-item-select').value = String(item.itemid);
-      activateTab('viz');
+      await openItemDetailDrawer(item.itemid);
     });
   }
 
-  // InboundService Cart + Staging Undo + Runtime Committed Undo
+  document.getElementById('btn-drawer-inbound-item').addEventListener('click', () => {
+    if (state.selectedItemId) openInboundForItem(state.selectedItemId);
+  });
+
+  document.getElementById('btn-drawer-heap-item').addEventListener('click', () => {
+    if (state.selectedItemId) {
+      state.selectedHeapItemId = state.selectedItemId;
+      document.getElementById('viz-item-select').value = String(state.selectedItemId);
+    }
+    closeAllDrawers();
+    activateTab('viz');
+  });
+
+  // ---------- Inbound Staging Cart & Runtime Undo ----------
   async function refreshInboundCart() {
     const res = await ApiClient.getInboundCart();
     if (!res.ok) return;
     const { stagingCount, undoCount, stagingBatches, undoActions, committedUndoCount, committedActions } = res.data;
 
+    const navBadge = document.getElementById('nav-badge-staging');
+    navBadge.textContent = fmtNum(stagingCount);
+    navBadge.hidden = stagingCount === 0;
+
     const badge = document.getElementById('staging-count-badge');
-    badge.className = stagingCount > 0 ? 'badge badge-ok' : 'badge badge-info';
+    badge.className = stagingCount > 0 ? 'badge badge-ok' : 'badge badge-neutral';
     badge.textContent = `${stagingCount} lô chờ chốt`;
 
-    const commitBtn = document.getElementById('btn-commit-inbound');
-    commitBtn.disabled = stagingCount === 0;
+    document.getElementById('btn-commit-inbound').disabled = stagingCount === 0;
 
     const cartEl = document.getElementById('staging-cart-view');
     if (!stagingBatches || stagingBatches.length === 0) {
-      cartEl.innerHTML = '<div class="empty-state">Giỏ phiếu nhập đang trống. Nhập thông tin bên trái rồi bấm "+ Đưa vào giỏ nhập".</div>';
+      cartEl.innerHTML = '<div class="empty-state">Phiếu nhập tạm đang trống. Điền thông tin ở Bước 1 rồi bấm "+ Thêm vào phiếu nhập tạm".</div>';
     } else {
       cartEl.innerHTML = `
         <div class="table-wrap" style="max-height:220px;">
@@ -413,7 +597,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   (b) => `
                 <tr>
                   <td class="mono">#${b.batchid}</td>
-                  <td class="mono">#${b.itemid}</td>
+                  <td>${escHtml(itemNameLabel(b.itemid))}</td>
                   <td class="mono">${escHtml(b.slot)}</td>
                   <td class="mono">${fmtDate(b.expirydate)}</td>
                   <td class="text-right mono">+${b.initialcount}</td>
@@ -432,127 +616,333 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast(r.error, 'error');
             return;
           }
-          showToast(`Đã gỡ lô #${btn.dataset.id} khỏi giỏ (ghi nhận lên Stack)`, 'info');
+          showToast(`Đã gỡ lô #${btn.dataset.id} khỏi phiếu tạm`, 'info');
           await refreshInboundCart();
         });
       });
     }
 
-    // Pre-commit Staging Undo Stack
     const stageStackEl = document.getElementById('undo-stack-view');
-    const stageUndoBtn = document.getElementById('btn-undo-staging');
-    stageUndoBtn.disabled = undoCount === 0;
+    document.getElementById('btn-undo-staging').disabled = undoCount === 0;
     if (!undoActions || undoActions.length === 0) {
-      stageStackEl.innerHTML = '<div class="empty-state">Stack Undo giỏ nhập đang trống.</div>';
+      stageStackEl.innerHTML = '<div class="empty-state">Chưa có thao tác nào trên phiếu tạm để hoàn tác.</div>';
     } else {
       stageStackEl.innerHTML = `<div class="stack-list">${undoActions
         .map((act, i) => {
           const b = act.batch;
-          const actLabel = act.type === 'remove' ? 'GỠ LÔ' : 'THÊM LÔ';
+          const actLabel = act.type === 'remove' ? 'Đã gỡ lô' : 'Đã thêm lô';
           return `
             <div class="stack-frame ${i === 0 ? 'top' : ''}">
               <div>
-                <div class="mono"><strong>${i === 0 ? '[TOP] ' : ''}${actLabel} #${b.batchid}</strong> &rarr; VT #${b.itemid} (${escHtml(b.slot)})</div>
-                <div class="card-sub">HSD: ${fmtDate(b.expirydate)} &bull; SL: ${b.initialcount}</div>
+                <div><strong>${actLabel} #${b.batchid}</strong> &middot; ${escHtml(itemNameLabel(b.itemid))}</div>
+                <div class="card-sub mono">Kệ ${escHtml(b.slot)} &bull; HSD ${fmtDate(b.expirydate)} &bull; SL ${b.initialcount}</div>
               </div>
-              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-info'}">${i === 0 ? 'Hoàn tác ngay' : `Tầng ${undoActions.length - i}`}</span>
+              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-neutral'}">${i === 0 ? 'Mới nhất' : `Bước ${undoActions.length - i}`}</span>
             </div>`;
         })
         .join('')}</div>`;
     }
 
-    // Post-commit Runtime Undo Stack
     const committedEl = document.getElementById('committed-undo-view');
-    const undoBtn = document.getElementById('btn-undo-inbound');
-    undoBtn.disabled = committedUndoCount === 0;
+    document.getElementById('btn-undo-inbound').disabled = committedUndoCount === 0;
     if (!committedActions || committedActions.length === 0) {
-      committedEl.innerHTML = '<div class="empty-state">Chưa có lô nào mới chốt trong phiên làm việc.</div>';
+      committedEl.innerHTML = '<div class="empty-state">Chưa có lô hàng nào được xác nhận nhập kho trong phiên này.</div>';
     } else {
       committedEl.innerHTML = `<div class="stack-list">${committedActions
-        .slice(0, 4)
+        .slice(0, 5)
         .map((act, i) => {
           const b = act.batch;
           return `
             <div class="stack-frame ${i === 0 ? 'top' : ''}">
               <div>
-                <div class="mono"><strong>${i === 0 ? '[TOP] ' : ''}Lô #${b.batchid}</strong> &rarr; VT #${b.itemid} (Kệ ${escHtml(b.slot)})</div>
-                <div class="card-sub">HSD: ${fmtDate(b.expirydate)} &bull; SL: +${b.initialcount}</div>
+                <div><strong>Lô #${b.batchid}</strong> &middot; ${escHtml(itemNameLabel(b.itemid))}</div>
+                <div class="card-sub mono">Kệ ${escHtml(b.slot)} &bull; HSD ${fmtDate(b.expirydate)} &bull; +${b.initialcount}</div>
               </div>
-              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-info'}">${i === 0 ? 'Có thể Undo' : `Tầng ${committedActions.length - i}`}</span>
+              <span class="badge ${i === 0 ? 'badge-ok' : 'badge-neutral'}">${i === 0 ? 'Có thể thu hồi' : 'Đã vào kho'}</span>
             </div>`;
         })
         .join('')}</div>`;
     }
+  }
+
+  // ---------- Orders Table, Status Tabs & Order Detail Drawer ----------
+  function orderStatusBadge(status) {
+    if (status === 'pending') return '<span class="badge badge-info">Chờ duyệt</span>';
+    if (status === 'dispatched') return '<span class="badge badge-ok">Đã xuất kho</span>';
+    if (status === 'cancelled') return '<span class="badge badge-warn">Đã hủy</span>';
+    return '<span class="badge badge-danger">Từ chối (Thiếu tồn)</span>';
+  }
+
+  function buildUnifiedOrders() {
+    const pendingEntries = state.pendingQueue?.items || [];
+    const outByApply = {};
+    (state.outOrders || []).forEach((oo) => {
+      outByApply[oo.applyid] = oo;
+    });
+
+    const list = [];
+    pendingEntries.forEach((entry, idx) => {
+      const o = entry.value;
+      list.push({
+        order: o,
+        isPending: true,
+        queuePos: idx + 1,
+        outOrder: null,
+      });
+    });
+
+    const revProc = [...(state.processedOrders || [])].reverse();
+    revProc.forEach((o) => {
+      list.push({
+        order: o,
+        isPending: false,
+        queuePos: null,
+        outOrder: outByApply[o.applyid] || null,
+      });
+    });
+    return list;
+  }
+
+  function renderOrdersTable() {
+    const unified = buildUnifiedOrders();
+    const counts = { all: unified.length, pending: 0, dispatched: 0, cancelled: 0, rejected: 0 };
+    unified.forEach((row) => {
+      const st = row.order.status;
+      if (counts[st] !== undefined) counts[st]++;
+    });
+
+    document.getElementById('ord-cnt-all').textContent = counts.all;
+    document.getElementById('ord-cnt-pending').textContent = counts.pending;
+    document.getElementById('ord-cnt-dispatched').textContent = counts.dispatched;
+    document.getElementById('ord-cnt-cancelled').textContent = counts.cancelled;
+    document.getElementById('ord-cnt-rejected').textContent = counts.rejected;
+
+    document.querySelectorAll('#order-status-tabs .status-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.orderStatus === state.orderStatusFilter);
+    });
+
+    const q = state.orderTextFilter.trim().toLowerCase();
+    const filtered = unified.filter((row) => {
+      if (state.orderStatusFilter !== 'all' && row.order.status !== state.orderStatusFilter) return false;
+      if (q) {
+        const matchId = String(row.order.applyid).includes(q);
+        const matchReq = (row.order.requesterid || '').toLowerCase().includes(q);
+        if (!matchId && !matchReq) return false;
+      }
+      return true;
+    });
+
+    const tbody = document.getElementById('orders-tbody');
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Không có đơn hàng nào khớp bộ lọc.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered
+      .map((row) => {
+        const o = row.order;
+        const oo = row.outOrder;
+        const linesTxt = oo
+          ? oo.allocatedbatches
+              .map((ab) => `Lô #${ab.batchid} (${escHtml(ab.slot)}): -${ab.allocatedcount}`)
+              .join(' · ')
+          : (o.items || [])
+              .map((l) => `${escHtml(itemNameLabel(l.itemid))} ×${l.requestedcount}`)
+              .join(', ');
+
+        const actionBtns = row.isPending
+          ? `<button type="button" class="btn btn-outline btn-sm btn-view-order" data-id="${o.applyid}">Chi tiết</button>
+             <button type="button" class="btn btn-danger btn-sm btn-cancel-order" data-id="${o.applyid}">Hủy đơn</button>`
+          : `<button type="button" class="btn btn-outline btn-sm btn-view-order" data-id="${o.applyid}">Xem phiếu</button>`;
+
+        return `
+          <tr class="clickable-row" data-order-id="${o.applyid}" tabindex="0">
+            <td class="mono"><strong>#${o.applyid}</strong>${row.queuePos === 1 ? ' <span class="badge badge-ok">Đầu FIFO</span>' : ''}</td>
+            <td><strong>${escHtml(o.requesterid)}</strong></td>
+            <td class="mono">${escHtml(o.createdat)}</td>
+            <td style="max-width:340px;">${linesTxt}</td>
+            <td>${orderStatusBadge(o.status)}</td>
+            <td class="text-right"><div class="btn-row" style="justify-content:flex-end;">${actionBtns}</div></td>
+          </tr>`;
+      })
+      .join('');
+
+    tbody.querySelectorAll('tr[data-order-id]').forEach((tr) => {
+      const id = Number(tr.dataset.orderId);
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openOrderDetailDrawer(id);
+      });
+    });
+
+    tbody.querySelectorAll('.btn-view-order').forEach((btn) => {
+      btn.addEventListener('click', () => openOrderDetailDrawer(Number(btn.dataset.id)));
+    });
+
+    tbody.querySelectorAll('.btn-cancel-order').forEach((btn) => {
+      btn.addEventListener('click', () => handleCancelOrder(Number(btn.dataset.id)));
+    });
+  }
+
+  function renderOverviewTables() {
+    const pendingEntries = state.pendingQueue?.items || [];
+    const ovPending = document.getElementById('ov-pending-tbody');
+    if (pendingEntries.length === 0) {
+      ovPending.innerHTML = '<tr><td colspan="4" class="empty-state">Hiện không còn đơn nào chờ xuất kho.</td></tr>';
+    } else {
+      ovPending.innerHTML = pendingEntries
+        .slice(0, 6)
+        .map((entry, idx) => {
+          const o = entry.value;
+          const linesTxt = (o.items || []).map((l) => `#${l.itemid}×${l.requestedcount}`).join(', ');
+          return `
+            <tr class="clickable-row" data-ov-order="${o.applyid}">
+              <td class="mono"><strong>#${o.applyid}</strong>${idx === 0 ? ' <span class="badge badge-ok">Đầu</span>' : ''}</td>
+              <td>${escHtml(o.requesterid)}</td>
+              <td class="mono">${escHtml(o.createdat)}</td>
+              <td class="mono">${linesTxt}</td>
+            </tr>`;
+        })
+        .join('');
+      ovPending.querySelectorAll('tr[data-ov-order]').forEach((tr) => {
+        tr.addEventListener('click', () => openOrderDetailDrawer(Number(tr.dataset.ovOrder)));
+      });
+    }
+
+    const headPendingId = pendingEntries[0]?.value?.applyid;
+    const dispBtn = document.getElementById('btn-dispatch-next');
+    dispBtn.disabled = pendingEntries.length === 0;
+    dispBtn.textContent = headPendingId
+      ? `Duyệt & Xuất đơn #${headPendingId} (FEFO)`
+      : 'Hàng đợi đang trống';
+
+    const ovDispBtn = document.getElementById('ov-btn-dispatch');
+    ovDispBtn.disabled = pendingEntries.length === 0;
+    ovDispBtn.textContent = headPendingId ? `Xuất đơn #${headPendingId}` : 'Không có đơn chờ';
   }
 
   async function refreshOrders() {
     const res = await ApiClient.getOrders();
     if (!res.ok) return;
-    const { pendingQueue, processedOrders, outOrders } = res.data;
+    state.pendingQueue = res.data.pendingQueue;
+    state.processedOrders = res.data.processedOrders || [];
+    state.outOrders = res.data.outOrders || [];
+
+    const pendingCount = state.pendingQueue?.items?.length ?? 0;
+    document.getElementById('nav-badge-pending').textContent = fmtNum(pendingCount);
 
     const cqBadge = document.getElementById('orders-consistency-badge');
-    cqBadge.className = pendingQueue.isConsistent ? 'badge badge-ok' : 'badge badge-danger';
-    cqBadge.textContent = `list=${pendingQueue.listSize}, map=${pendingQueue.mapSize} (${pendingQueue.isConsistent ? 'Khớp 100%' : 'Lệch'})`;
+    cqBadge.className = state.pendingQueue.isConsistent ? 'badge badge-ok' : 'badge badge-danger';
+    cqBadge.textContent = `list=${state.pendingQueue.listSize}, map=${state.pendingQueue.mapSize} (${state.pendingQueue.isConsistent ? 'Khớp O(1)' : 'Lệch'})`;
 
-    const pendingBody = document.getElementById('pending-orders-tbody');
-    const pendingItems = pendingQueue.items || [];
-    if (pendingItems.length === 0) {
-      pendingBody.innerHTML = '<tr><td colspan="5" class="empty-state">Không còn đơn chờ trong CancellableQueue.</td></tr>';
-    } else {
-      pendingBody.innerHTML = pendingItems
-        .map((entry, idx) => {
-          const o = entry.value;
-          const linesTxt = (o.items || []).map((l) => `#${l.itemid}&times;${l.requestedcount}`).join(', ');
-          return `
-            <tr>
-              <td class="mono"><strong>#${o.applyid}</strong>${idx === 0 ? ' <span class="badge badge-ok">Đầu FIFO</span>' : ''}</td>
-              <td>${escHtml(o.requesterid)}</td>
-              <td class="mono">${escHtml(o.createdat)}</td>
-              <td class="mono">${linesTxt}</td>
-              <td><button type="button" class="btn btn-danger btn-sm btn-cancel-order" data-id="${o.applyid}">Hủy O(1)</button></td>
-            </tr>`;
-        })
-        .join('');
-      pendingBody.querySelectorAll('.btn-cancel-order').forEach((btn) => {
-        btn.addEventListener('click', () => handleCancelOrder(Number(btn.dataset.id)));
-      });
-    }
-
-    const outByApply = {};
-    (outOrders || []).forEach((oo) => {
-      outByApply[oo.applyid] = oo;
-    });
-
-    const procBody = document.getElementById('processed-orders-tbody');
-    const revProc = [...(processedOrders || [])].reverse();
-    if (revProc.length === 0) {
-      procBody.innerHTML = '<tr><td colspan="4" class="empty-state">Chưa có đơn đã xử lý.</td></tr>';
-    } else {
-      procBody.innerHTML = revProc
-        .map((o) => {
-          const cls =
-            o.status === 'dispatched'
-              ? 'badge-ok'
-              : o.status === 'cancelled'
-              ? 'badge-warn'
-              : 'badge-danger';
-          const oo = outByApply[o.applyid];
-          const allocTxt = oo
-            ? oo.allocatedbatches
-                .map((ab) => `Lô #${ab.batchid} (${escHtml(ab.slot)}, HSD ${fmtDate(ab.expirydate)}): ${ab.allocatedcount}`)
-                .join(' | ')
-            : (o.items || []).map((l) => `#${l.itemid}&times;${l.requestedcount}`).join(', ');
-          return `
-            <tr>
-              <td class="mono">#${o.applyid}</td>
-              <td>${escHtml(o.requesterid)}</td>
-              <td><span class="badge ${cls}">${escHtml(o.status)}</span></td>
-              <td class="mono">${allocTxt}</td>
-            </tr>`;
-        })
-        .join('');
-    }
+    renderOrdersTable();
+    renderOverviewTables();
   }
+
+  function openOrderDetailDrawer(applyId) {
+    state.selectedOrderId = applyId;
+    const row = buildUnifiedOrders().find((r) => Number(r.order.applyid) === Number(applyId));
+    if (!row) return;
+
+    const o = row.order;
+    const oo = row.outOrder;
+    document.getElementById('drawer-order-title').textContent = `Đơn xuất #${o.applyid} — ${o.requesterid}`;
+    document.getElementById('drawer-order-sub').textContent = `Ngày tạo: ${o.createdat}${row.queuePos ? ` · Vị trí hàng đợi FIFO #${row.queuePos}` : ''}`;
+
+    const body = document.getElementById('drawer-order-body');
+    const footer = document.getElementById('drawer-order-footer');
+
+    let allocHtml = '';
+    if (oo && oo.allocatedbatches && oo.allocatedbatches.length > 0) {
+      allocHtml = `
+        <h3 class="card-title" style="margin: 14px 0 8px;">Phiếu xuất FEFO #${oo.outid} (Ngày ${fmtDate(oo.outdate)})</h3>
+        <div class="table-wrap" style="max-height:220px;">
+          <table>
+            <thead><tr><th>Mã lô</th><th>Vật tư</th><th>Kệ</th><th>Hạn dùng</th><th class="text-right">Đã trừ</th></tr></thead>
+            <tbody>
+              ${oo.allocatedbatches
+                .map(
+                  (ab) => `
+                <tr>
+                  <td class="mono">#${ab.batchid}</td>
+                  <td>${escHtml(itemNameLabel(ab.itemid))}</td>
+                  <td class="mono">${escHtml(ab.slot)}</td>
+                  <td class="mono">${fmtDate(ab.expirydate)}</td>
+                  <td class="text-right mono"><strong>-${ab.allocatedcount}</strong></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    body.innerHTML = `
+      <div style="margin-bottom:12px;">${orderStatusBadge(o.status)}</div>
+      <div class="info-strip">
+        <span>Khoa nhận: <strong>${escHtml(o.requesterid)}</strong></span>
+        <span>Ngày tạo: <strong>${escHtml(o.createdat)}</strong></span>
+      </div>
+      <h3 class="card-title" style="margin: 10px 0 8px;">Danh sách vật tư yêu cầu</h3>
+      <div class="table-wrap" style="max-height:220px;">
+        <table>
+          <thead><tr><th>Mã VT</th><th>Tên vật tư</th><th class="text-right">Số lượng yêu cầu</th></tr></thead>
+          <tbody>
+            ${(o.items || [])
+              .map(
+                (l) => `
+              <tr>
+                <td class="mono">#${l.itemid}</td>
+                <td>${escHtml(state.itemMap[l.itemid]?.itemname || `Vật tư #${l.itemid}`)}</td>
+                <td class="text-right mono"><strong>${fmtNum(l.requestedcount)}</strong></td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+      ${allocHtml}
+    `;
+
+    if (row.isPending) {
+      footer.innerHTML = `
+        <button type="button" class="btn btn-danger" id="btn-drawer-cancel-order">Hủy đơn O(1)</button>
+        ${
+          row.queuePos === 1
+            ? '<button type="button" class="btn btn-primary" id="btn-drawer-dispatch-order">Duyệt &amp; Xuất đơn này (FEFO)</button>'
+            : `<span class="card-sub">Đơn đang chờ sau ${row.queuePos - 1} đơn trước (quy tắc FIFO).</span>`
+        }
+      `;
+      document.getElementById('btn-drawer-cancel-order').addEventListener('click', async () => {
+        closeAllDrawers();
+        await handleCancelOrder(o.applyid);
+      });
+      const disp = document.getElementById('btn-drawer-dispatch-order');
+      if (disp) {
+        disp.addEventListener('click', async () => {
+          closeAllDrawers();
+          await runDispatchNextOrder();
+        });
+      }
+    } else {
+      footer.innerHTML = '<button type="button" class="btn btn-outline" id="btn-drawer-order-done">Đóng</button>';
+      document.getElementById('btn-drawer-order-done').addEventListener('click', closeAllDrawers);
+    }
+
+    openDrawer('drawer-order-detail');
+  }
+
+  document.querySelectorAll('#order-status-tabs .status-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.orderStatusFilter = btn.dataset.orderStatus;
+      renderOrdersTable();
+    });
+  });
+
+  document.getElementById('order-filter-input').addEventListener('input', (e) => {
+    state.orderTextFilter = e.target.value;
+    renderOrdersTable();
+  });
 
   async function handleCancelOrder(applyId) {
     const res = await ApiClient.cancelOrder(applyId);
@@ -564,11 +954,123 @@ document.addEventListener('DOMContentLoaded', () => {
     await refreshAll();
   }
 
-  // Alerts MC2 (ExpiryAlertService: Expired + Expiring + Top-K LowStock)
+  async function runDispatchNextOrder() {
+    const outdate = dateInputToInt(document.getElementById('dispatch-date').value, 20261215);
+    const res = await ApiClient.dispatchOrder(outdate);
+    const box = document.getElementById('dispatch-result-box');
+    if (!res.ok) {
+      showToast(res.error, 'error');
+      return;
+    }
+
+    const d = res.data;
+    box.hidden = false;
+    if (!d.success) {
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div>
+            <span class="badge badge-danger">Từ chối xuất kho</span>
+            <strong style="margin-left:8px;">Đơn #${d.applyOrder.applyid} (${escHtml(d.applyOrder.requesterid)})</strong>
+            <div class="card-sub">${escHtml(d.message)}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-hide-dispatch-banner">Đóng</button>
+        </div>`;
+      showToast(`Đơn #${d.applyOrder.applyid} bị từ chối do không đủ tồn kho`, 'error');
+    } else {
+      const allocs = d.outOrder.allocatedbatches || [];
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <div>
+            <span class="badge badge-ok">Xuất kho FEFO thành công</span>
+            <strong style="margin-left:8px;">Phiếu xuất #${d.outOrder.outid} &larr; Đơn #${d.applyOrder.applyid} (${escHtml(d.applyOrder.requesterid)})</strong>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-hide-dispatch-banner">Đóng</button>
+        </div>
+        <div class="table-wrap" style="max-height:190px;">
+          <table>
+            <thead><tr><th>Mã lô</th><th>Vật tư</th><th>Kệ</th><th>Hạn sử dụng</th><th class="text-right">Đã trừ</th></tr></thead>
+            <tbody>
+              ${allocs
+                .map(
+                  (a) => `
+                <tr>
+                  <td class="mono">#${a.batchid}</td>
+                  <td>${escHtml(itemNameLabel(a.itemid))}</td>
+                  <td class="mono">${escHtml(a.slot)}</td>
+                  <td class="mono">${fmtDate(a.expirydate)}</td>
+                  <td class="text-right mono"><strong>-${a.allocatedcount}</strong></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      showToast(`Đã xuất FEFO thành công đơn #${d.applyOrder.applyid}`, 'success');
+    }
+
+    const hideBtn = document.getElementById('btn-hide-dispatch-banner');
+    if (hideBtn) {
+      hideBtn.addEventListener('click', () => {
+        box.hidden = true;
+      });
+    }
+    await refreshAll();
+  }
+
+  document.getElementById('btn-dispatch-next').addEventListener('click', runDispatchNextOrder);
+  document.getElementById('ov-btn-dispatch').addEventListener('click', async () => {
+    await runDispatchNextOrder();
+    activateTab('orders');
+  });
+
+  // ---------- Alerts Panel (Low Stock, Expiring, Expired) ----------
+  function syncAlertSectionVisibility() {
+    const v = state.alertViewFilter;
+    document.getElementById('alert-sec-lowstock').hidden = v !== 'all' && v !== 'lowstock';
+    document.getElementById('alert-sec-expiring').hidden = v !== 'all' && v !== 'expiring';
+    document.getElementById('alert-sec-expired').hidden = v !== 'all' && v !== 'expired';
+
+    document.getElementById('alert-card-lowstock').classList.toggle('active-filter', v === 'lowstock');
+    document.getElementById('alert-card-expiring').classList.toggle('active-filter', v === 'expiring');
+    document.getElementById('alert-card-expired').classList.toggle('active-filter', v === 'expired');
+
+    const labels = {
+      all: 'Đang hiển thị cả 3 nhóm cảnh báo.',
+      lowstock: 'Đang lọc: Chỉ xem vật tư thiếu hàng.',
+      expiring: 'Đang lọc: Chỉ xem lô sắp hết hạn.',
+      expired: 'Đang lọc: Chỉ xem lô đã quá hạn.',
+    };
+    document.getElementById('alert-view-label').textContent = labels[v] || labels.all;
+    document.getElementById('btn-alerts-show-all').hidden = v === 'all';
+  }
+
+  document.querySelectorAll('[data-alert-view]').forEach((card) => {
+    card.addEventListener('click', () => {
+      const target = card.dataset.alertView;
+      state.alertViewFilter = state.alertViewFilter === target ? 'all' : target;
+      syncAlertSectionVisibility();
+    });
+  });
+
+  document.getElementById('btn-alerts-show-all').addEventListener('click', () => {
+    state.alertViewFilter = 'all';
+    syncAlertSectionVisibility();
+  });
+
+  function applyAlertPreset(days) {
+    const todayStr = document.getElementById('alert-today').value || '2026-12-15';
+    document.getElementById('alert-from').value = todayStr;
+    document.getElementById('alert-to').value = shiftDaysDateInput(todayStr, days);
+    refreshAlerts();
+  }
+  document.getElementById('btn-preset-30').addEventListener('click', () => applyAlertPreset(30));
+  document.getElementById('btn-preset-60').addEventListener('click', () => applyAlertPreset(60));
+  document.getElementById('btn-preset-90').addEventListener('click', () => applyAlertPreset(90));
+
   async function refreshAlerts() {
-    const from = document.getElementById('alert-from').value || '20261201';
-    const to = document.getElementById('alert-to').value || '20270131';
-    const today = Number(document.getElementById('alert-today').value || 20261215);
+    const from = dateInputToInt(document.getElementById('alert-from').value, 20261201);
+    const to = dateInputToInt(document.getElementById('alert-to').value, 20270131);
+    const today = dateInputToInt(document.getElementById('alert-today').value, 20261215);
     const topK = Number(document.getElementById('alert-topk').value || 10);
     const onlyAvail = document.getElementById('alert-only-avail').checked;
 
@@ -578,30 +1080,64 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    const expiredBody = document.getElementById('alerts-expired-tbody');
     const expiredBatches = res.data.expiredBatches || [];
+    const expiringBatches = res.data.expiringBatches || [];
+    const lows = res.data.lowStockItems || [];
+
+    document.getElementById('alert-count-lowstock').textContent = fmtNum(lows.length);
+    document.getElementById('alert-count-expiring').textContent = fmtNum(expiringBatches.length);
+    document.getElementById('alert-count-expired').textContent = fmtNum(expiredBatches.length);
+    document.getElementById('kpi-expiry-alerts').textContent = fmtNum(expiringBatches.length + expiredBatches.length);
+    document.getElementById('nav-badge-alerts').textContent = fmtNum(lows.length + expiredBatches.length);
+
+    // Overview Low Stock preview
+    const ovLowBody = document.getElementById('ov-lowstock-tbody');
+    if (lows.length === 0) {
+      ovLowBody.innerHTML = '<tr><td colspan="3" class="empty-state">Tất cả vật tư đều đủ tồn kho tối thiểu.</td></tr>';
+    } else {
+      ovLowBody.innerHTML = lows
+        .slice(0, 6)
+        .map(
+          (it) => `
+          <tr>
+            <td>
+              <strong>${escHtml(it.itemname)}</strong>
+              <div class="card-sub mono">#${it.itemid}</div>
+            </td>
+            <td class="text-right mono"><span class="badge badge-warn">${it.totalcount} / ${it.remindthreshold}</span></td>
+            <td class="text-right"><button type="button" class="btn btn-primary btn-sm btn-ov-restock" data-id="${it.itemid}">Nhập thêm</button></td>
+          </tr>`
+        )
+        .join('');
+      ovLowBody.querySelectorAll('.btn-ov-restock').forEach((btn) => {
+        btn.addEventListener('click', () => openInboundForItem(Number(btn.dataset.id)));
+      });
+    }
+
+    // Expired table
+    const expiredBody = document.getElementById('alerts-expired-tbody');
     expiredBody.innerHTML =
       expiredBatches.length === 0
-        ? '<tr><td colspan="5" class="empty-state">Không có lô quá hạn trước mốc hôm nay.</td></tr>'
+        ? '<tr><td colspan="5" class="empty-state">Không có lô quá hạn trước ngày kiểm tra.</td></tr>'
         : expiredBatches
             .map(
               (b) => `
-          <tr>
-            <td class="mono">#${b.batchid}</td>
-            <td class="mono">#${b.itemid}</td>
-            <td class="mono">${escHtml(b.slot)}</td>
-            <td class="mono"><span class="badge badge-danger">${fmtDate(b.expirydate)}</span></td>
-            <td class="text-right mono">${b.allowcount}</td>
-          </tr>`
+            <tr>
+              <td class="mono">#${b.batchid}</td>
+              <td>${escHtml(itemNameLabel(b.itemid))}</td>
+              <td class="mono">${escHtml(b.slot)}</td>
+              <td class="mono"><span class="badge badge-danger">${fmtDate(b.expirydate)}</span></td>
+              <td class="text-right mono">${b.allowcount}</td>
+            </tr>`
             )
             .join('');
 
+    // Expiring table
     const expBody = document.getElementById('alerts-expiry-tbody');
-    const batches = res.data.expiringBatches || [];
     expBody.innerHTML =
-      batches.length === 0
-        ? '<tr><td colspan="6" class="empty-state">Không có lô nào trong khoảng hạn sử dụng này.</td></tr>'
-        : batches
+      expiringBatches.length === 0
+        ? '<tr><td colspan="6" class="empty-state">Không có lô nào trong khoảng ngày đã chọn.</td></tr>'
+        : expiringBatches
             .map((b) => {
               const expired = b.expirydate < today;
               const badge = expired
@@ -610,7 +1146,7 @@ document.addEventListener('DOMContentLoaded', () => {
               return `
                 <tr>
                   <td class="mono">#${b.batchid}</td>
-                  <td class="mono">#${b.itemid}</td>
+                  <td>${escHtml(itemNameLabel(b.itemid))}</td>
                   <td class="mono">${escHtml(b.slot)}</td>
                   <td class="mono">${fmtDate(b.expirydate)}</td>
                   <td class="text-right mono">${b.allowcount}</td>
@@ -619,11 +1155,11 @@ document.addEventListener('DOMContentLoaded', () => {
             })
             .join('');
 
+    // Low Stock Top-K table
     const lowBody = document.getElementById('alerts-lowstock-tbody');
-    const lows = res.data.lowStockItems || [];
     lowBody.innerHTML =
       lows.length === 0
-        ? '<tr><td colspan="6" class="empty-state">Không có vật tư nào dưới ngưỡng tồn.</td></tr>'
+        ? '<tr><td colspan="7" class="empty-state">Không có vật tư nào dưới ngưỡng tồn.</td></tr>'
         : lows
             .map((it) => {
               const slack = it.totalcount - it.remindthreshold;
@@ -635,10 +1171,58 @@ document.addEventListener('DOMContentLoaded', () => {
                   <td class="text-right mono">${it.totalcount}</td>
                   <td class="text-right mono">${it.remindthreshold}</td>
                   <td class="text-right mono"><span class="badge badge-danger">${slack}</span></td>
+                  <td class="text-right"><button type="button" class="btn btn-primary btn-sm btn-alert-restock" data-id="${it.itemid}">Nhập bổ sung</button></td>
                 </tr>`;
             })
             .join('');
+
+    lowBody.querySelectorAll('.btn-alert-restock').forEach((btn) => {
+      btn.addEventListener('click', () => openInboundForItem(Number(btn.dataset.id)));
+    });
   }
+
+  // ---------- Overview Clickable KPIs ----------
+  document.getElementById('kpi-card-items').addEventListener('click', () => {
+    state.stockFilter = 'all';
+    syncStatusChips();
+    activateTab('inventory');
+    renderFilteredInventory();
+  });
+  document.getElementById('kpi-card-pending').addEventListener('click', () => {
+    state.orderStatusFilter = 'pending';
+    activateTab('orders');
+    renderOrdersTable();
+  });
+  document.getElementById('kpi-card-lowstock').addEventListener('click', () => {
+    state.stockFilter = 'low';
+    syncStatusChips();
+    activateTab('inventory');
+    renderFilteredInventory();
+  });
+  document.getElementById('kpi-card-expiry').addEventListener('click', () => {
+    state.alertViewFilter = 'expiring';
+    activateTab('alerts');
+    syncAlertSectionVisibility();
+  });
+  document.getElementById('ov-btn-to-alerts').addEventListener('click', () => {
+    state.alertViewFilter = 'lowstock';
+    activateTab('alerts');
+    syncAlertSectionVisibility();
+  });
+
+  // ---------- DSA Visualizer, Self-Test & Benchmark ----------
+  document.querySelectorAll('#viz-subtabs .status-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = btn.dataset.vizView;
+      state.vizView = v;
+      document.querySelectorAll('#viz-subtabs .status-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.vizView === v);
+      });
+      document.getElementById('viz-sec-structures').hidden = v !== 'all' && v !== 'structures';
+      document.getElementById('viz-sec-selftest').hidden = v !== 'all' && v !== 'selftest';
+      document.getElementById('viz-sec-benchmark').hidden = v !== 'all' && v !== 'benchmark';
+    });
+  });
 
   async function refreshViz() {
     const res = await ApiClient.getViz(state.selectedHeapItemId || '');
@@ -653,7 +1237,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('kpi-undo').textContent = fmtNum(summary.undoCount);
     document.getElementById('kpi-outorders').textContent = fmtNum(summary.outOrderCount);
 
-    document.getElementById('sb-batches').textContent = `Batches: ${fmtNum(summary.batchCount)}`;
+    document.getElementById('sb-batches').textContent = `${fmtNum(summary.batchCount)} lô`;
     document.getElementById('sb-lf').textContent = `HashTable LF: ${Number(hashTable.loadFactor).toFixed(3)}`;
     document.getElementById('sb-cq').textContent = `Queue: ${cancellableQueue.isConsistent ? 'Khớp O(1)' : 'Lệch'}`;
     document.getElementById('sb-expiry').textContent = `ExpiryIndex: ${fmtNum(expiryIndex.size)} lô`;
@@ -693,14 +1277,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function refreshAll() {
-    await Promise.all([refreshItems(), refreshInboundCart(), refreshOrders(), refreshAlerts()]);
+    await refreshItems();
+    await Promise.all([refreshInboundCart(), refreshOrders(), refreshAlerts()]);
     await refreshViz();
-    if (state.selectedItemId) {
-      await runLookup(state.selectedItemId);
-    }
   }
 
-  // Event Handlers
+  // ---------- Form & Action Event Listeners ----------
   document.getElementById('sort-select').addEventListener('change', (e) => {
     state.sort = e.target.value;
     refreshItems();
@@ -713,17 +1295,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-clear-prefix').addEventListener('click', () => {
     state.prefixQuery = '';
+    state.stockFilter = 'all';
+    state.categoryFilter = 'all';
     document.getElementById('prefix-input').value = '';
+    document.getElementById('global-search-input').value = '';
+    syncStatusChips();
+    renderCategoryChips();
     refreshItems();
-  });
-
-  document.getElementById('lookup-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const id = Number(document.getElementById('lookup-id').value);
-    if (id > 0) {
-      state.editOpen = false;
-      runLookup(id);
-    }
   });
 
   document.getElementById('add-item-form').addEventListener('submit', async (e) => {
@@ -753,16 +1331,18 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     nameEl.value = '';
-    addItemCard.hidden = true;
+    closeAllDrawers();
     state.selectedItemId = res.data.item.itemid;
-    showToast(`Đã thêm vật tư #${res.data.item.itemid} vào HashTable & Trie`, 'success');
+    showToast(`Đã thêm vật tư #${res.data.item.itemid} vào kho`, 'success');
     await refreshAll();
+    activateTab('inventory');
   });
 
   function readInboundForm() {
     const itemId = Number(document.getElementById('in-itemid').value);
     const slot = document.getElementById('in-slot').value.trim();
-    const expiry = Number(document.getElementById('in-expiry').value);
+    const expiryStr = document.getElementById('in-expiry').value;
+    const expiry = dateInputToInt(expiryStr, 0);
     const qty = Number(document.getElementById('in-qty').value);
     const batchIdRaw = document.getElementById('in-batchid').value.trim();
     const batchid = batchIdRaw ? Number(batchIdRaw) : 0;
@@ -770,7 +1350,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const hasErr = showFormErrors('inbound-error-summary', [
       { inputId: 'in-itemid', errorId: 'err-in-itemid', msg: !(itemId > 0) ? 'Vui lòng chọn vật tư.' : '' },
       { inputId: 'in-slot', errorId: 'err-in-slot', msg: !slot ? 'Vị trí kệ không được để trống.' : '' },
-      { inputId: 'in-expiry', errorId: 'err-in-expiry', msg: !(expiry >= 20000101 && expiry <= 20991231) ? 'Hạn dùng phải có dạng YYYYMMDD.' : '' },
+      { inputId: 'in-expiry', errorId: 'err-in-expiry', msg: !(expiry >= 20000101 && expiry <= 20991231) ? 'Vui lòng chọn hạn sử dụng hợp lệ.' : '' },
       { inputId: 'in-qty', errorId: 'err-in-qty', msg: !(qty > 0) ? 'Số lượng nhập phải lớn hơn 0.' : '' },
       { inputId: 'in-batchid', errorId: 'err-in-batchid', msg: batchIdRaw && !(batchid > 0) ? 'Mã lô phải lớn hơn 0.' : '' },
     ]);
@@ -790,8 +1370,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     document.getElementById('in-slot').value = '';
     document.getElementById('in-batchid').value = '';
-    showToast(`Đã đưa lô #${res.data.staged.batchid} vào giỏ phiếu nhập`, 'success');
-    await refreshInboundCart();
+    showToast(`Đã đưa lô #${res.data.staged.batchid} vào phiếu nhập tạm`, 'success');
+    await Promise.all([refreshInboundCart(), refreshViz()]);
   });
 
   document.getElementById('btn-fast-inbound').addEventListener('click', async () => {
@@ -815,8 +1395,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast(`Đã hoàn tác thao tác trên giỏ cho lô #${res.data.undone.batch.batchid}`, 'success');
-    await refreshInboundCart();
+    showToast(`Đã hoàn tác thao tác trên phiếu tạm cho lô #${res.data.undone.batch.batchid}`, 'success');
+    await Promise.all([refreshInboundCart(), refreshViz()]);
   });
 
   document.getElementById('btn-commit-inbound').addEventListener('click', async () => {
@@ -825,7 +1405,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast(`Đã chốt ${res.data.committedCount} lô từ giỏ vào MinHeap & ExpiryIndex`, 'success');
+    showToast(`Đã chốt ${res.data.committedCount} lô từ phiếu tạm vào kho`, 'success');
     await refreshAll();
   });
 
@@ -835,7 +1415,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast(`Đã hoàn tác lô #${res.data.undone.batch.batchid} khỏi kho`, 'success');
+    showToast(`Đã thu hồi lô #${res.data.undone.batch.batchid} khỏi kho`, 'success');
     await refreshAll();
   });
 
@@ -874,7 +1454,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const hasErr = showFormErrors('order-error-summary', [
       { inputId: 'ord-requester', errorId: 'err-ord-requester', msg: !requester ? 'Vui lòng nhập Khoa/Phòng yêu cầu.' : '' },
-      { inputId: 'order-lines', errorId: 'err-ord-lines', msg: validLines.length === 0 ? 'Phải có ít nhất 1 dòng vật tư có số lượng > 0.' : '' },
+      { inputId: 'order-lines', errorId: 'err-ord-lines', msg: validLines.length === 0 ? 'Phải có ít nhất 1 dòng vật tư hợp lệ.' : '' },
     ]);
     if (hasErr) return;
 
@@ -884,51 +1464,11 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     document.getElementById('ord-requester').value = '';
-    showToast(`Đã đẩy đơn #${res.data.order.applyid} vào CancellableQueue`, 'success');
+    closeAllDrawers();
+    showToast(`Đã tạo đơn #${res.data.order.applyid} vào hàng đợi xuất`, 'success');
+    state.orderStatusFilter = 'pending';
     await refreshAll();
-  });
-
-  document.getElementById('btn-dispatch-next').addEventListener('click', async () => {
-    const outdate = Number(document.getElementById('dispatch-date').value || 20261215);
-    const res = await ApiClient.dispatchOrder(outdate);
-    const box = document.getElementById('dispatch-result-box');
-    if (!res.ok) {
-      showToast(res.error, 'error');
-      return;
-    }
-    const d = res.data;
-    if (!d.success) {
-      box.innerHTML = `<div class="error-summary" role="alert" style="margin-bottom:0;">Đơn #${d.applyOrder.applyid} bị từ chối (rejected): ${escHtml(d.message)}</div>`;
-      showToast(`Đơn #${d.applyOrder.applyid} bị từ chối do thiếu tồn kho`, 'error');
-    } else {
-      const allocs = d.outOrder.allocatedbatches || [];
-      box.innerHTML = `
-        <div style="margin-bottom:8px;">
-          <span class="badge badge-ok">Xuất FEFO thành công</span>
-          <strong style="margin-left:8px;">Phiếu xuất #${d.outOrder.outid} &larr; Đơn #${d.applyOrder.applyid} (${escHtml(d.applyOrder.requesterid)})</strong>
-        </div>
-        <div class="table-wrap" style="max-height:180px;">
-          <table>
-            <thead><tr><th>Mã lô</th><th>Vật tư</th><th>Kệ</th><th>Hạn sử dụng</th><th class="text-right">Đã trừ</th></tr></thead>
-            <tbody>
-              ${allocs
-                .map(
-                  (a) => `
-                <tr>
-                  <td class="mono">#${a.batchid}</td>
-                  <td class="mono">#${a.itemid}</td>
-                  <td class="mono">${escHtml(a.slot)}</td>
-                  <td class="mono">${fmtDate(a.expirydate)}</td>
-                  <td class="text-right mono"><strong>-${a.allocatedcount}</strong></td>
-                </tr>`
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>`;
-      showToast(`Đã điều phối FEFO đơn #${d.applyOrder.applyid}`, 'success');
-    }
-    await refreshAll();
+    activateTab('orders');
   });
 
   document.getElementById('alerts-form').addEventListener('submit', (e) => {
@@ -1001,7 +1541,7 @@ document.addEventListener('DOMContentLoaded', () => {
       state.benchmarkRows,
       document.getElementById('bench-scale-select').value
     );
-    showToast('Đã chạy xong Benchmark 10k & 100k từ C++', 'success');
+    showToast('Đã đo xong Benchmark 10k & 100k trực tiếp từ C++', 'success');
   });
 
   document.getElementById('btn-save-csv').addEventListener('click', async () => {
@@ -1010,7 +1550,7 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast(`Đã lưu ${res.data.itemCount} vật tư & ${res.data.batchCount} lô ra persistence/data/`, 'success');
+    showToast(`Đã lưu ${res.data.itemCount} vật tư & ${res.data.batchCount} lô ra file CSV`, 'success');
   });
 
   document.getElementById('btn-reset-csv').addEventListener('click', async () => {
@@ -1019,7 +1559,8 @@ document.addEventListener('DOMContentLoaded', () => {
       showToast(res.error, 'error');
       return;
     }
-    showToast('Đã nạp lại dữ liệu gốc từ persistence/data/', 'success');
+    showToast('Đã nạp lại dữ liệu gốc từ file CSV', 'success');
+    closeAllDrawers();
     await refreshAll();
   });
 

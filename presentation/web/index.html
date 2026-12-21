@@ -3,659 +3,729 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WMS-DSA — Điều phối Kho Y tế (C++17)</title>
+  <title>WMS Kho Y Tế — Quản lý Kho &amp; Đơn hàng</title>
   <link rel="stylesheet" href="/css/base.css" />
   <link rel="stylesheet" href="/css/components.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Left Matte Charcoal Rail -->
-    <aside class="dark-rail" aria-label="Điều hướng phân hệ kho">
-      <div class="rail-hero">
-        <span class="rail-eyebrow">WMS-DSA &middot; C++17 Engine</span>
-        <h1 class="rail-display">
-          <span class="mint-word">Quản lý</span>
-          <span>Kho Vật Tư</span>
-          <span>Chuẩn FEFO</span>
-        </h1>
+  <div class="app-layout">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Thanh điều hướng chính">
+      <div class="sidebar-top">
+        <div class="brand-box">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+              <line x1="12" y1="22.08" x2="12" y2="12" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">WMS Kho Y Tế</div>
+            <div class="brand-sub">C++17 &middot; RAM Engine</div>
+          </div>
+        </div>
+
+        <nav aria-label="Danh mục chức năng">
+          <div class="nav-group">
+            <div class="nav-group-title">Vận hành kho</div>
+            <div class="nav-list" role="tablist" aria-orientation="vertical">
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="9" rx="1.5" />
+                    <rect x="14" y="3" width="7" height="5" rx="1.5" />
+                    <rect x="14" y="12" width="7" height="9" rx="1.5" />
+                    <rect x="3" y="16" width="7" height="5" rx="1.5" />
+                  </svg>
+                  <span class="nav-item-label">Tổng quan</span>
+                </span>
+              </button>
+
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-inventory" aria-selected="false" aria-controls="panel-inventory" data-tab="inventory" tabindex="-1">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M20 7h-9" />
+                    <path d="M14 17H5" />
+                    <circle cx="17" cy="17" r="3" />
+                    <circle cx="7" cy="7" r="3" />
+                  </svg>
+                  <span class="nav-item-label">Hàng hóa &amp; Tồn kho</span>
+                </span>
+                <span class="nav-badge" id="nav-badge-items">0</span>
+              </button>
+
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-inbound" aria-selected="false" aria-controls="panel-inbound" data-tab="inbound" tabindex="-1">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M12 3v12" />
+                    <path d="m8 11 4 4 4-4" />
+                    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                  <span class="nav-item-label">Nhập kho theo lô</span>
+                </span>
+                <span class="nav-badge" id="nav-badge-staging" hidden>0</span>
+              </button>
+
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-orders" aria-selected="false" aria-controls="panel-orders" data-tab="orders" tabindex="-1">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="8" y1="13" x2="16" y2="13" />
+                    <line x1="8" y1="17" x2="13" y2="17" />
+                  </svg>
+                  <span class="nav-item-label">Quản lý đơn xuất</span>
+                </span>
+                <span class="nav-badge" id="nav-badge-pending">0</span>
+              </button>
+
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-alerts" aria-selected="false" aria-controls="panel-alerts" data-tab="alerts" tabindex="-1">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                    <line x1="12" y1="9" x2="12" y2="13" />
+                    <line x1="12" y1="17" x2="12.01" y2="17" />
+                  </svg>
+                  <span class="nav-item-label">Cảnh báo kho</span>
+                </span>
+                <span class="nav-badge warn" id="nav-badge-alerts">0</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-title">Kỹ thuật &amp; Bảo vệ</div>
+            <div class="nav-list">
+              <button type="button" class="nav-item tab-btn" role="tab" id="tab-btn-viz" aria-selected="false" aria-controls="panel-viz" data-tab="viz" tabindex="-1">
+                <span class="nav-item-left">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <line x1="18" y1="20" x2="18" y2="10" />
+                    <line x1="12" y1="20" x2="12" y2="4" />
+                    <line x1="6" y1="20" x2="6" y2="14" />
+                  </svg>
+                  <span class="nav-item-label">Sơ đồ DSA &amp; Benchmark</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </nav>
       </div>
 
-      <nav aria-label="Chọn phân hệ làm việc">
-        <p class="rail-section-label">
-          <strong>Chọn Phân hệ</strong>
-          <span>Truy xuất trực tiếp trên RAM</span>
-        </p>
-        <div class="rail-nav-grid" role="tablist" aria-orientation="vertical">
-          <button type="button" class="rail-tile tab-btn" role="tab" id="tab-btn-inventory" aria-selected="true" aria-controls="panel-inventory" data-tab="inventory">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <rect x="3" y="3" width="7" height="7" rx="1.5" />
-              <rect x="14" y="3" width="7" height="7" rx="1.5" />
-              <rect x="14" y="14" width="7" height="7" rx="1.5" />
-              <rect x="3" y="14" width="7" height="7" rx="1.5" />
-            </svg>
-            <div>
-              <div class="rail-tile-title">Kho &amp; Tra cứu</div>
-              <div class="rail-tile-sub">HashTable / Trie</div>
-            </div>
-          </button>
-
-          <button type="button" class="rail-tile tab-btn" role="tab" id="tab-btn-inbound" aria-selected="false" aria-controls="panel-inbound" data-tab="inbound" tabindex="-1">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <path d="M12 3v12" />
-              <path d="m8 11 4 4 4-4" />
-              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
-            <div>
-              <div class="rail-tile-title">Nhập &amp; Undo</div>
-              <div class="rail-tile-sub">InboundService</div>
-            </div>
-          </button>
-
-          <button type="button" class="rail-tile tab-btn" role="tab" id="tab-btn-orders" aria-selected="false" aria-controls="panel-orders" data-tab="orders" tabindex="-1">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-              <line x1="8" y1="13" x2="16" y2="13" />
-              <line x1="8" y1="17" x2="13" y2="17" />
-            </svg>
-            <div>
-              <div class="rail-tile-title">Đơn &amp; FEFO</div>
-              <div class="rail-tile-sub">CancellableQueue</div>
-            </div>
-          </button>
-
-          <button type="button" class="rail-tile tab-btn" role="tab" id="tab-btn-alerts" aria-selected="false" aria-controls="panel-alerts" data-tab="alerts" tabindex="-1">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <line x1="12" y1="8" x2="12" y2="12" />
-              <line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
-            <div>
-              <div class="rail-tile-title">Cảnh báo</div>
-              <div class="rail-tile-sub">ExpiryAlert MC2</div>
-            </div>
-          </button>
-
-          <button type="button" class="rail-tile wide tab-btn" role="tab" id="tab-btn-viz" aria-selected="false" aria-controls="panel-viz" data-tab="viz" tabindex="-1">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-              <line x1="18" y1="20" x2="18" y2="10" />
-              <line x1="12" y1="20" x2="12" y2="4" />
-              <line x1="6" y1="20" x2="6" y2="14" />
-            </svg>
-            <div>
-              <div class="rail-tile-title">Sơ đồ DSA, Test &amp; Benchmark</div>
-              <div class="rail-tile-sub">MinHeap &middot; Queue &middot; Self-Test &middot; 100k</div>
-            </div>
-          </button>
+      <div class="sidebar-footer">
+        <div class="ram-pill">
+          <span class="ram-live">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>RAM C++17</span>
+          </span>
+          <span class="mono" id="sb-batches">-- lô</span>
         </div>
-      </nav>
-
-      <!-- Compact RAM Metrics -->
-      <div class="rail-telemetry" aria-label="Thông số RAM nhanh">
-        <div class="tele-item">
-          <span class="tele-label">Vật tư</span>
-          <span class="tele-value mint" id="kpi-items">--</span>
+        <div class="sidebar-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-csv">Lưu CSV</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-reset-csv" title="Nạp lại dữ liệu từ file CSV gốc">Nạp lại</button>
         </div>
-        <div class="tele-item">
-          <span class="tele-label">Tổng tồn</span>
-          <span class="tele-value" id="kpi-units">--</span>
-        </div>
-        <div class="tele-item">
-          <span class="tele-label">Đơn chờ</span>
-          <span class="tele-value" id="kpi-pending">--</span>
-        </div>
-        <div class="tele-item">
-          <span class="tele-label">Thiếu hàng</span>
-          <span class="tele-value" id="kpi-lowstock">--</span>
-        </div>
-        <div class="tele-item">
-          <span class="tele-label">Stack Undo</span>
-          <span class="tele-value" id="kpi-undo">--</span>
-        </div>
-        <div class="tele-item">
-          <span class="tele-label">Phiếu xuất</span>
-          <span class="tele-value" id="kpi-outorders">--</span>
-        </div>
-      </div>
-
-      <!-- Bottom Split Pill Bar -->
-      <div class="rail-pill-bar" role="group" aria-label="Lưu trữ Persistence CSV">
-        <button type="button" class="rail-pill-primary" id="btn-save-csv">Lưu CSV</button>
-        <button type="button" class="rail-pill-secondary" id="btn-reset-csv" title="Nạp lại dữ liệu từ file CSV gốc">
-          <span>Nạp lại</span>
-          <span aria-hidden="true">&raquo;</span>
-        </button>
       </div>
     </aside>
 
-    <!-- Right Mist Workspace Shell -->
-    <div class="workspace-shell">
-      <header class="workspace-header">
-        <div class="ws-title-group">
-          <button type="button" class="circle-icon-btn" id="btn-back-inventory" title="Về danh mục kho" aria-label="Về danh mục kho">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6" />
+    <!-- Main Column -->
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="btn-mobile-menu" aria-label="Mở menu điều hướng">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
             </svg>
           </button>
           <div>
-            <h2 class="ws-title">
-              <span class="title-bold" id="ws-title-bold">Kho Vật Tư</span>
-              <span class="title-light" id="ws-title-light">Trong RAM</span>
-            </h2>
-            <p class="ws-subtitle" id="ws-subtitle">Chọn một vật tư bên trái để xem chi tiết lô FEFO, sửa thông tin hoặc đối chiếu HashTable vs BinarySearch.</p>
+            <h1 class="page-title" id="page-title">Tổng quan kho hàng</h1>
+            <p class="page-subtitle" id="page-subtitle">Theo dõi tồn kho, đơn chờ xuất và cảnh báo hạn sử dụng theo thời gian thực.</p>
           </div>
         </div>
 
-        <div class="ws-header-actions">
-          <button type="button" class="btn btn-primary" id="btn-toggle-add-item">
+        <div class="topbar-right">
+          <form id="global-search-form" class="global-search" role="search">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
-            <span>Thêm vật tư</span>
-          </button>
-          <button type="button" class="circle-icon-btn" id="btn-open-viz" title="Mở sơ đồ DSA, Self-Test &amp; Benchmark" aria-label="Mở sơ đồ DSA">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <line x1="4" y1="21" x2="4" y2="14" />
-              <line x1="4" y1="10" x2="4" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="12" />
-              <line x1="12" y1="8" x2="12" y2="3" />
-              <line x1="20" y1="21" x2="20" y2="16" />
-              <line x1="20" y1="12" x2="20" y2="3" />
-            </svg>
-          </button>
+            <input id="global-search-input" type="search" placeholder="Tìm nhanh tên hoặc mã (Enter)..." aria-label="Tìm nhanh vật tư" />
+          </form>
+          <button type="button" class="btn btn-primary" id="btn-open-create-order">+ Tạo đơn xuất</button>
+          <button type="button" class="btn btn-outline" id="btn-open-add-item">+ Thêm vật tư</button>
         </div>
       </header>
 
-      <main class="workspace-body">
-        <!-- Panel 1: Inventory Master-Detail -->
-        <section class="tab-panel" role="tabpanel" id="panel-inventory" aria-labelledby="tab-btn-inventory">
-          <div id="add-item-card" class="card" style="margin-bottom: 16px;" hidden>
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Thêm danh mục Vật tư mới</h3>
-                <p class="card-sub">Thêm vào HashTable, đồng bộ Trie tìm kiếm và khởi tạo BatchMinHeap đi kèm.</p>
+      <main class="page-body">
+        <!-- 1. Overview Panel -->
+        <section class="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-btn-overview">
+          <div class="kpi-grid">
+            <button type="button" class="kpi-card" id="kpi-card-items">
+              <div class="kpi-top">
+                <span class="kpi-label">Danh mục &amp; Tổng tồn</span>
+                <span class="badge badge-ok">Kho RAM</span>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-close-add-item">Đóng</button>
-            </div>
-            <div id="item-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
-            <form id="add-item-form" novalidate>
-              <div class="form-grid">
-                <div class="field full">
-                  <label for="new-item-name">Tên vật tư *</label>
-                  <input id="new-item-name" class="input" type="text" placeholder="Ví dụ: Dung dịch Ringer Lactate" aria-describedby="err-item-name" />
-                  <span id="err-item-name" class="field-error"></span>
-                </div>
-                <div class="field">
-                  <label for="new-item-cat">Nhóm</label>
-                  <input id="new-item-cat" class="input" type="text" value="Vat tu" aria-describedby="err-item-cat" />
-                  <span id="err-item-cat" class="field-error"></span>
-                </div>
-                <div class="field">
-                  <label for="new-item-unit">Đơn vị tính</label>
-                  <input id="new-item-unit" class="input" type="text" value="Hop" aria-describedby="err-item-unit" />
-                  <span id="err-item-unit" class="field-error"></span>
-                </div>
-                <div class="field">
-                  <label for="new-item-price">Đơn giá (VND)</label>
-                  <input id="new-item-price" class="input mono" type="number" min="0" value="30000" aria-describedby="err-item-price" />
-                  <span id="err-item-price" class="field-error"></span>
-                </div>
-                <div class="field">
-                  <label for="new-item-thresh">Ngưỡng cảnh báo</label>
-                  <input id="new-item-thresh" class="input mono" type="number" min="0" value="50" aria-describedby="err-item-thresh" />
-                  <span id="err-item-thresh" class="field-error"></span>
-                </div>
+              <div class="kpi-value" id="kpi-items">--</div>
+              <div class="kpi-hint">Tổng số lượng khả dụng: <strong class="mono" id="kpi-units">--</strong></div>
+            </button>
+
+            <button type="button" class="kpi-card" id="kpi-card-pending">
+              <div class="kpi-top">
+                <span class="kpi-label">Đơn chờ xuất kho</span>
+                <span class="badge badge-info">FIFO</span>
               </div>
-              <div style="margin-top: 12px;">
-                <button type="submit" class="btn btn-primary">Xác nhận thêm vật tư</button>
+              <div class="kpi-value" id="kpi-pending">--</div>
+              <div class="kpi-hint">Đã xuất: <strong class="mono" id="kpi-outorders">--</strong> phiếu FEFO</div>
+            </button>
+
+            <button type="button" class="kpi-card warn-accent" id="kpi-card-lowstock">
+              <div class="kpi-top">
+                <span class="kpi-label">Vật tư thiếu hàng</span>
+                <span class="badge badge-warn">Dưới ngưỡng</span>
               </div>
-            </form>
+              <div class="kpi-value" id="kpi-lowstock">--</div>
+              <div class="kpi-hint">Bấm để lọc danh sách cần nhập</div>
+            </button>
+
+            <button type="button" class="kpi-card danger-accent" id="kpi-card-expiry">
+              <div class="kpi-top">
+                <span class="kpi-label">Lô cần chú ý hạn</span>
+                <span class="badge badge-danger">Hạn dùng</span>
+              </div>
+              <div class="kpi-value" id="kpi-expiry-alerts">--</div>
+              <div class="kpi-hint">Lô quá hạn hoặc sắp hết hạn</div>
+            </button>
           </div>
 
-          <div class="grid-master-detail">
-            <!-- Master List -->
+          <div class="grid-2">
             <div class="card">
-              <div class="toolbar">
-                <div class="field" style="flex: 1 1 200px;">
-                  <label for="prefix-input">Tìm tiền tố tên (Trie O(L+K)) hoặc mã</label>
-                  <input id="prefix-input" class="input" type="search" placeholder="Ví dụ: Thuoc hoặc 100..." />
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Đơn chờ duyệt kế tiếp (FIFO)</h2>
+                  <p class="card-sub">Bấm vào đơn để xem chi tiết hoặc duyệt xuất đơn đầu hàng đợi ngay.</p>
                 </div>
-                <div class="field" style="width: 195px;">
-                  <label for="sort-select">Sắp xếp (MergeSort)</label>
+                <button type="button" class="btn btn-primary btn-sm" id="ov-btn-dispatch">Xuất đơn đầu ngay</button>
+              </div>
+              <div class="table-wrap" style="max-height: 300px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã đơn</th>
+                      <th>Khoa / Phòng</th>
+                      <th>Ngày tạo</th>
+                      <th>Vật tư</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ov-pending-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Vật tư dưới ngưỡng cần nhập</h2>
+                  <p class="card-sub">Ưu tiên bổ sung các mặt hàng đang thiếu hụt nhiều nhất.</p>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="ov-btn-to-alerts">Xem cảnh báo</button>
+              </div>
+              <div class="table-wrap" style="max-height: 300px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Vật tư</th>
+                      <th class="text-right">Tồn / Ngưỡng</th>
+                      <th class="text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="ov-lowstock-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="ram-strip" aria-label="Thông số engine RAM C++17">
+            <div class="ram-strip-group">
+              <span id="sb-lf">HashTable LF: --</span>
+              <span id="sb-cq">Queue: --</span>
+              <span id="sb-expiry">ExpiryIndex: --</span>
+            </div>
+            <div class="ram-strip-group">
+              <span id="sb-trie">Trie: --</span>
+              <span>Undo phiên: <strong id="kpi-undo">--</strong></span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Inventory & Stock Panel -->
+        <section class="tab-panel" role="tabpanel" id="panel-inventory" aria-labelledby="tab-btn-inventory" hidden>
+          <div class="card">
+            <div class="toolbar">
+              <div class="toolbar-left" style="flex: 1 1 340px;">
+                <div class="field" style="flex: 1 1 230px;">
+                  <label for="prefix-input">Tìm kiếm theo tên hoặc mã vật tư</label>
+                  <input id="prefix-input" class="input" type="search" placeholder="Gõ đầu tên (vd: Thuoc) hoặc mã (vd: 1001)..." />
+                </div>
+                <div class="field" style="width: 190px;">
+                  <label for="sort-select">Sắp xếp theo</label>
                   <select id="sort-select" class="select">
                     <option value="id">Mã vật tư tăng dần</option>
                     <option value="lowstock">Thiếu hàng nhiều nhất</option>
-                    <option value="stock">Tổng tồn tăng dần</option>
+                    <option value="stock">Tồn kho tăng dần</option>
                     <option value="price">Đơn giá giảm dần</option>
                   </select>
                 </div>
-                <button type="button" class="btn btn-outline" id="btn-clear-prefix">Tất cả</button>
+                <button type="button" class="btn btn-outline" id="btn-clear-prefix">Hiện tất cả</button>
               </div>
-
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Mã</th>
-                      <th>Tên vật tư</th>
-                      <th>Nhóm</th>
-                      <th class="text-right">Giá</th>
-                      <th class="text-right">Tồn</th>
-                      <th class="text-right">Ngưỡng</th>
-                      <th>Trạng thái</th>
-                    </tr>
-                  </thead>
-                  <tbody id="items-tbody"></tbody>
-                </table>
+              <div class="toolbar-right">
+                <span class="badge badge-neutral" id="inv-count-label">0 vật tư</span>
               </div>
             </div>
 
-            <!-- Detail Inspector Card -->
-            <div class="card" aria-label="Chi tiết vật tư và đối chiếu MC1">
-              <div class="card-header" style="margin-bottom: 10px;">
-                <div>
-                  <h3 class="card-title">Chi tiết, Sửa &amp; Tra cứu MC1</h3>
-                  <p class="card-sub">HashTable O(1) vs BinarySearch O(log n)</p>
-                </div>
+            <div class="toolbar" style="margin-bottom: 14px; align-items: center;">
+              <div id="inv-status-chips" class="chip-group" role="group" aria-label="Lọc theo trạng thái tồn">
+                <button type="button" class="filter-chip active" data-stock-filter="all">Tất cả</button>
+                <button type="button" class="filter-chip" data-stock-filter="low">Thiếu hàng</button>
+                <button type="button" class="filter-chip" data-stock-filter="ok">Đủ tồn</button>
               </div>
-
-              <form id="lookup-form" class="toolbar" style="margin-bottom: 12px;" novalidate>
-                <div class="field" style="flex: 1;">
-                  <label for="lookup-id">Mã vật tư (itemid)</label>
-                  <input id="lookup-id" class="input mono" type="number" value="1001" min="1" required />
-                </div>
-                <button type="submit" class="btn btn-primary">Tìm MC1</button>
-              </form>
-
-              <div id="lookup-result">
-                <p class="card-sub">Đang tải chi tiết vật tư...</p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Panel 2: Inbound Cart (DoublyLinkedList + Stack Undo) & Direct Commit -->
-        <section class="tab-panel" role="tabpanel" id="panel-inbound" aria-labelledby="tab-btn-inbound" hidden>
-          <div class="grid-equal">
-            <!-- Left: Form adding to Staging Cart (or fast commit) -->
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Tạo lô nhập kho (InboundService)</h3>
-                    <p class="card-sub">Đưa lô vào Giỏ tạm (DoublyLinkedList) để kiểm tra &amp; Undo trước khi chốt, hoặc nhập thẳng vào kho.</p>
-                  </div>
-                </div>
-                <div id="inbound-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
-                <form id="inbound-form" novalidate>
-                  <div class="form-grid">
-                    <div class="field full">
-                      <label for="in-itemid">Vật tư nhập kho *</label>
-                      <select id="in-itemid" class="select" aria-describedby="err-in-itemid"></select>
-                      <span id="err-in-itemid" class="field-error"></span>
-                    </div>
-                    <div class="field">
-                      <label for="in-slot">Vị trí kệ (Slot) *</label>
-                      <input id="in-slot" class="input mono" type="text" placeholder="Ví dụ: A1-05" aria-describedby="err-in-slot" />
-                      <span id="err-in-slot" class="field-error"></span>
-                    </div>
-                    <div class="field">
-                      <label for="in-expiry">Hạn sử dụng (YYYYMMDD) *</label>
-                      <input id="in-expiry" class="input mono" type="number" value="20261222" min="20000101" max="20991231" aria-describedby="err-in-expiry" />
-                      <span id="err-in-expiry" class="field-error"></span>
-                    </div>
-                    <div class="field">
-                      <label for="in-qty">Số lượng nhập *</label>
-                      <input id="in-qty" class="input mono" type="number" value="50" min="1" aria-describedby="err-in-qty" />
-                      <span id="err-in-qty" class="field-error"></span>
-                    </div>
-                    <div class="field">
-                      <label for="in-batchid">Mã lô tùy chọn (để trống = tự sinh)</label>
-                      <input id="in-batchid" class="input mono" type="number" min="1" placeholder="Tự động" aria-describedby="err-in-batchid" />
-                      <span id="err-in-batchid" class="field-error"></span>
-                    </div>
-                  </div>
-                  <div class="btn-row" style="margin-top: 14px;">
-                    <button type="submit" class="btn btn-primary" style="flex: 1;">+ Đưa vào giỏ nhập</button>
-                    <button type="button" class="btn btn-outline" id="btn-fast-inbound">Nhập thẳng vào kho</button>
-                  </div>
-                </form>
-              </div>
-
-              <!-- Post-Commit Runtime Undo -->
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Hoàn tác lô đã chốt vào kho (Runtime Undo)</h3>
-                    <p class="card-sub">Thu hồi lô vừa chốt gần nhất khỏi MinHeap, ExpiryIndex và tổng tồn.</p>
-                  </div>
-                  <button type="button" class="btn btn-outline btn-sm" id="btn-undo-inbound">Hoàn tác lô đã chốt</button>
-                </div>
-                <div id="committed-undo-view"></div>
-              </div>
+              <div id="inv-category-chips" class="chip-group" role="group" aria-label="Lọc theo nhóm hàng"></div>
             </div>
 
-            <!-- Right: Staging Cart (DoublyLinkedList) & Staging Undo Stack -->
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Giỏ phiếu nhập chờ chốt (DoublyLinkedList)</h3>
-                    <p class="card-sub">Kiểm tra danh sách lô dự kiến trước khi cập nhật đồng loạt vào MinHeap &amp; ExpiryIndex.</p>
-                  </div>
-                  <span id="staging-count-badge" class="badge badge-info">0 lô chờ</span>
-                </div>
-                <div id="staging-cart-view"></div>
-                <div style="margin-top: 12px;">
-                  <button type="button" class="btn btn-primary btn-block" id="btn-commit-inbound">Chốt toàn bộ giỏ vào kho (Commit)</button>
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Stack Hoàn tác Giỏ nhập (Stack&lt;OrderAction&gt;)</h3>
-                    <p class="card-sub">Undo tức thì O(1) thao tác thêm / gỡ lô trên giỏ phiếu nhập.</p>
-                  </div>
-                  <button type="button" class="btn btn-mint" id="btn-undo-staging">Hoàn tác giỏ O(1)</button>
-                </div>
-                <div id="undo-stack-view"></div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Panel 3: Orders, CancellableQueue & FEFO Dispatch -->
-        <section class="tab-panel" role="tabpanel" id="panel-orders" aria-labelledby="tab-btn-orders" hidden>
-          <div class="card" style="margin-bottom: 16px;">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Điều phối Xuất kho FIFO + FEFO</h3>
-                <p class="card-sub">Dequeue đơn đầu CancellableQueue và phân bổ các lô hết hạn sớm nhất bằng FefoDispatcher &amp; MinHeap.</p>
-              </div>
-              <div class="toolbar" style="margin-bottom: 0;">
-                <div class="field" style="width: 150px;">
-                  <label for="dispatch-date">Ngày xuất (YYYYMMDD)</label>
-                  <input id="dispatch-date" class="input mono" type="number" value="20261215" />
-                </div>
-                <button type="button" class="btn btn-primary" id="btn-dispatch-next">Duyệt &amp; Xuất đơn đầu hàng đợi</button>
-              </div>
-            </div>
-            <div id="dispatch-result-box" class="lookup-box">
-              <p class="card-sub">Chưa có lệnh xuất kho nào trong phiên làm việc. Bấm nút trên để xuất đơn đầu hàng đợi.</p>
-            </div>
-          </div>
-
-          <div class="grid-sidebar-form">
-            <div class="stack-col">
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Hàng đợi Chờ duyệt (CancellableQueue)</h3>
-                    <p class="card-sub">DoublyLinkedList kết hợp HashTable&lt;applyid, Node*&gt; cho phép hủy O(1).</p>
-                  </div>
-                  <span id="orders-consistency-badge" class="badge badge-ok">Khớp 100%</span>
-                </div>
-                <div class="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Mã đơn</th>
-                        <th>Đơn vị</th>
-                        <th>Ngày tạo</th>
-                        <th>Vật tư</th>
-                        <th>Thao tác</th>
-                      </tr>
-                    </thead>
-                    <tbody id="pending-orders-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-header">
-                  <div>
-                    <h3 class="card-title">Lịch sử Đơn đã xử lý &amp; Phiếu xuất FEFO</h3>
-                  </div>
-                </div>
-                <div class="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Mã đơn</th>
-                        <th>Đơn vị</th>
-                        <th>Trạng thái</th>
-                        <th>Chi tiết / Lô xuất FEFO</th>
-                      </tr>
-                    </thead>
-                    <tbody id="processed-orders-tbody"></tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">Tạo Đơn Xuất Mới</h3>
-                  <p class="card-sub">Đẩy vào cuối hàng đợi với trạng thái pending.</p>
-                </div>
-              </div>
-              <div id="order-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
-              <form id="order-form" novalidate>
-                <div class="form-grid">
-                  <div class="field full">
-                    <label for="ord-requester">Khoa / Phòng yêu cầu *</label>
-                    <input id="ord-requester" class="input" type="text" placeholder="Ví dụ: KHOA-HOI-SUC" aria-describedby="err-ord-requester" />
-                    <span id="err-ord-requester" class="field-error"></span>
-                  </div>
-                  <div class="field full">
-                    <label for="ord-date">Ngày tạo</label>
-                    <input id="ord-date" class="input mono" type="text" value="2026-12-15" aria-describedby="err-ord-date" />
-                    <span id="err-ord-date" class="field-error"></span>
-                  </div>
-                  <div class="field full">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                      <label>Danh sách vật tư *</label>
-                      <button type="button" class="btn btn-outline btn-sm" id="btn-add-order-line">+ Thêm dòng</button>
-                    </div>
-                    <div id="order-lines" class="order-lines"></div>
-                    <span id="err-ord-lines" class="field-error"></span>
-                  </div>
-                </div>
-                <div style="margin-top: 14px;">
-                  <button type="submit" class="btn btn-primary btn-block">Gửi đơn vào Hàng đợi</button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </section>
-
-        <!-- Panel 4: Alerts MC2 (ExpiryAlertService: Expired + Expiring + Top-K LowStock) -->
-        <section class="tab-panel" role="tabpanel" id="panel-alerts" aria-labelledby="tab-btn-alerts" hidden>
-          <div class="card" style="margin-bottom: 16px;">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Truy vấn Cảnh báo Toàn diện (ExpiryAlertService &amp; ExpiryIndex)</h3>
-                <p class="card-sub">Phát hiện lô đã quá hạn (&lt; hôm nay), lô sắp hết hạn [from..to] O(log n + K) và Top-K vật tư thiếu hàng (MinHeap).</p>
-              </div>
-            </div>
-            <form id="alerts-form" class="toolbar" style="margin-bottom: 0;" novalidate>
-              <div class="field" style="width: 145px;">
-                <label for="alert-from">Từ ngày (YYYYMMDD)</label>
-                <input id="alert-from" class="input mono" type="number" value="20261201" />
-              </div>
-              <div class="field" style="width: 145px;">
-                <label for="alert-to">Đến ngày (YYYYMMDD)</label>
-                <input id="alert-to" class="input mono" type="number" value="20270131" />
-              </div>
-              <div class="field" style="width: 145px;">
-                <label for="alert-today">Mốc hôm nay</label>
-                <input id="alert-today" class="input mono" type="number" value="20261215" />
-              </div>
-              <div class="field" style="width: 105px;">
-                <label for="alert-topk">Top K thiếu</label>
-                <input id="alert-topk" class="input mono" type="number" value="10" min="1" max="50" />
-              </div>
-              <div class="field" style="justify-content:center; padding-bottom: 6px;">
-                <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                  <input id="alert-only-avail" type="checkbox" checked />
-                  <span>Chỉ lô còn tồn (&gt; 0)</span>
-                </label>
-              </div>
-              <button type="submit" class="btn btn-primary">Truy vấn MC2</button>
-            </form>
-          </div>
-
-          <div class="grid-equal" style="margin-bottom: 16px;">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">Lô đã quá hạn (&lt; hôm nay)</h3>
-                  <p class="card-sub">Truy vấn [0 .. today - 1] trên ExpiryIndex.</p>
-                </div>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Lô</th>
-                      <th>Mã VT</th>
-                      <th>Kệ</th>
-                      <th>Hạn dùng</th>
-                      <th class="text-right">Còn lại</th>
-                    </tr>
-                  </thead>
-                  <tbody id="alerts-expired-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">Lô sắp hết hạn trong [from..to]</h3>
-                  <p class="card-sub">Thứ tự tăng dần từ ExpiryIndex.</p>
-                </div>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Lô</th>
-                      <th>Mã VT</th>
-                      <th>Kệ</th>
-                      <th>Hạn dùng</th>
-                      <th class="text-right">Còn lại</th>
-                      <th>Mức độ</th>
-                    </tr>
-                  </thead>
-                  <tbody id="alerts-expiry-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">Top-K Vật tư ưu tiên nhập bổ sung (MinHeap &middot; ItemLowStockLess)</h3>
-                <p class="card-sub">Rút bằng MinHeap theo độ thiếu hụt (totalcount - remindthreshold).</p>
-              </div>
-            </div>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Mã VT</th>
                     <th>Tên vật tư</th>
+                    <th>Nhóm</th>
                     <th>ĐVT</th>
-                    <th class="text-right">Tồn</th>
-                    <th class="text-right">Ngưỡng</th>
-                    <th class="text-right">Độ thiếu</th>
+                    <th class="text-right">Đơn giá</th>
+                    <th>Mức tồn kho / Ngưỡng</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
                   </tr>
                 </thead>
-                <tbody id="alerts-lowstock-tbody"></tbody>
+                <tbody id="items-tbody"></tbody>
               </table>
             </div>
           </div>
         </section>
 
-        <!-- Panel 5: DSA Visualizer, Self-Test & Benchmark -->
-        <section class="tab-panel" role="tabpanel" id="panel-viz" aria-labelledby="tab-btn-viz" hidden>
+        <!-- 3. Inbound Batch & Undo Panel -->
+        <section class="tab-panel" role="tabpanel" id="panel-inbound" aria-labelledby="tab-btn-inbound" hidden>
+          <div class="step-banner" aria-label="Quy trình 3 bước nhập kho">
+            <div class="step-box">
+              <span class="step-num">1</span>
+              <div>
+                <div class="step-title">Điền thông tin lô hàng</div>
+                <div class="step-desc">Chọn vật tư, kệ lưu trữ, hạn dùng và số lượng nhập.</div>
+              </div>
+            </div>
+            <div class="step-box">
+              <span class="step-num">2</span>
+              <div>
+                <div class="step-title">Kiểm tra phiếu tạm &amp; Hoàn tác</div>
+                <div class="step-desc">Đưa vào phiếu tạm để rà soát hoặc hoàn tác nếu gõ nhầm.</div>
+              </div>
+            </div>
+            <div class="step-box">
+              <span class="step-num">3</span>
+              <div>
+                <div class="step-title">Xác nhận nhập kho</div>
+                <div class="step-desc">Cập nhật đồng bộ tồn kho, hàng ưu tiên FEFO và chỉ mục hạn dùng.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-inbound">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Bước 1: Thông tin lô nhập mới</h2>
+                  <p class="card-sub">Chọn vật tư cần nhập và xác nhận ngày hết hạn thực tế trên bao bì.</p>
+                </div>
+              </div>
+              <div id="inbound-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+              <form id="inbound-form" novalidate>
+                <div class="form-grid">
+                  <div class="field full">
+                    <label for="in-itemid">Vật tư nhập kho *</label>
+                    <select id="in-itemid" class="select" aria-describedby="err-in-itemid"></select>
+                    <span id="err-in-itemid" class="field-error"></span>
+                  </div>
+                  <div class="field">
+                    <label for="in-slot">Vị trí kệ lưu trữ *</label>
+                    <input id="in-slot" class="input mono" type="text" placeholder="Ví dụ: A1-05" aria-describedby="err-in-slot" />
+                    <span id="err-in-slot" class="field-error"></span>
+                  </div>
+                  <div class="field">
+                    <label for="in-expiry">Hạn sử dụng *</label>
+                    <input id="in-expiry" class="input mono" type="date" value="2026-12-22" aria-describedby="err-in-expiry" />
+                    <span id="err-in-expiry" class="field-error"></span>
+                  </div>
+                  <div class="field">
+                    <label for="in-qty">Số lượng nhập *</label>
+                    <input id="in-qty" class="input mono" type="number" value="50" min="1" aria-describedby="err-in-qty" />
+                    <span id="err-in-qty" class="field-error"></span>
+                  </div>
+                  <div class="field">
+                    <label for="in-batchid">Mã lô (để trống = tự tạo)</label>
+                    <input id="in-batchid" class="input mono" type="number" min="1" placeholder="Tự động" aria-describedby="err-in-batchid" />
+                    <span id="err-in-batchid" class="field-error"></span>
+                  </div>
+                </div>
+                <div class="btn-row" style="margin-top: 14px;">
+                  <button type="submit" class="btn btn-primary" style="flex: 1;">+ Thêm vào phiếu nhập tạm</button>
+                  <button type="button" class="btn btn-outline" id="btn-fast-inbound">Nhập thẳng vào kho</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="stack-col">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Bước 2: Phiếu nhập tạm chờ chốt</h2>
+                    <p class="card-sub">Danh sách các lô chuẩn bị đưa vào kho (DoublyLinkedList).</p>
+                  </div>
+                  <span id="staging-count-badge" class="badge badge-neutral">0 lô chờ</span>
+                </div>
+                <div id="staging-cart-view"></div>
+                <div style="margin-top: 12px;">
+                  <button type="button" class="btn btn-primary btn-block" id="btn-commit-inbound">Xác nhận nhập tất cả vào kho</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Hoàn tác thao tác trên phiếu tạm</h2>
+                    <p class="card-sub">Hoàn tác ngay bước thêm hoặc gỡ vừa thực hiện (Stack O(1)).</p>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-undo-staging">Hoàn tác bước vừa làm</button>
+                </div>
+                <div id="undo-stack-view"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Lịch sử lô đã nhập vào kho trong phiên</h2>
+                <p class="card-sub">Nếu nhập nhầm sau khi đã xác nhận, bấm Thu hồi để rút lô gần nhất ra khỏi kho.</p>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-undo-inbound">Thu hồi lô vừa chốt</button>
+            </div>
+            <div id="committed-undo-view"></div>
+          </div>
+        </section>
+
+        <!-- 4. Orders & FEFO Dispatch Panel -->
+        <section class="tab-panel" role="tabpanel" id="panel-orders" aria-labelledby="tab-btn-orders" hidden>
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="toolbar" style="margin-bottom: 0; align-items: flex-end;">
+              <div class="toolbar-left">
+                <div>
+                  <h2 class="card-title">Điều phối xuất kho (FIFO &amp; FEFO)</h2>
+                  <p class="card-sub">Hệ thống duyệt đơn đầu hàng đợi trước và tự động trừ lô có hạn dùng gần nhất.</p>
+                </div>
+              </div>
+              <div class="toolbar-right">
+                <div class="field" style="width: 165px;">
+                  <label for="dispatch-date">Ngày xuất kho</label>
+                  <input id="dispatch-date" class="input mono" type="date" value="2026-12-15" />
+                </div>
+                <button type="button" class="btn btn-primary" id="btn-dispatch-next">Duyệt &amp; Xuất đơn kế tiếp</button>
+                <button type="button" class="btn btn-dark" id="btn-orders-new">+ Tạo đơn mới</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="dispatch-result-box" class="dispatch-banner" hidden></div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Danh sách đơn xuất kho</h2>
+                <p class="card-sub">Bấm vào một dòng bất kỳ để mở chi tiết đơn và các lô hàng được phân bổ.</p>
+              </div>
+              <span id="orders-consistency-badge" class="badge badge-ok">Khớp hàng đợi O(1)</span>
+            </div>
+
+            <div class="toolbar" style="margin-bottom: 12px;">
+              <div id="order-status-tabs" class="status-tabs" style="margin-bottom: 0; padding-bottom: 0; border-bottom: none;" role="group" aria-label="Lọc trạng thái đơn hàng">
+                <button type="button" class="status-tab active" data-order-status="all">Tất cả <span class="tab-count" id="ord-cnt-all">0</span></button>
+                <button type="button" class="status-tab" data-order-status="pending">Chờ duyệt <span class="tab-count" id="ord-cnt-pending">0</span></button>
+                <button type="button" class="status-tab" data-order-status="dispatched">Đã xuất kho <span class="tab-count" id="ord-cnt-dispatched">0</span></button>
+                <button type="button" class="status-tab" data-order-status="cancelled">Đã hủy <span class="tab-count" id="ord-cnt-cancelled">0</span></button>
+                <button type="button" class="status-tab" data-order-status="rejected">Từ chối <span class="tab-count" id="ord-cnt-rejected">0</span></button>
+              </div>
+
+              <div class="field" style="width: 240px;">
+                <label for="order-filter-input" class="sr-only">Tìm mã đơn hoặc khoa</label>
+                <input id="order-filter-input" class="input" type="search" placeholder="Lọc theo mã đơn hoặc khoa..." />
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã đơn</th>
+                    <th>Khoa / Phòng</th>
+                    <th>Ngày tạo</th>
+                    <th>Vật tư / Lô FEFO</th>
+                    <th>Trạng thái</th>
+                    <th class="text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="orders-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Alerts Panel (Low Stock, Expiring, Expired) -->
+        <section class="tab-panel" role="tabpanel" id="panel-alerts" aria-labelledby="tab-btn-alerts" hidden>
+          <div class="card" style="margin-bottom: 16px;">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Bộ lọc cảnh báo kho &amp; hạn sử dụng</h2>
+                <p class="card-sub">Kiểm tra các lô đã quá hạn, sắp hết hạn trong khoảng ngày và danh sách mặt hàng thiếu tồn.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-preset-30">30 ngày tới</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-preset-60">60 ngày tới</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-preset-90">90 ngày tới</button>
+              </div>
+            </div>
+
+            <form id="alerts-form" class="toolbar" style="margin-bottom: 0;" novalidate>
+              <div class="toolbar-left">
+                <div class="field" style="width: 155px;">
+                  <label for="alert-from">Từ ngày</label>
+                  <input id="alert-from" class="input mono" type="date" value="2026-12-01" />
+                </div>
+                <div class="field" style="width: 155px;">
+                  <label for="alert-to">Đến ngày</label>
+                  <input id="alert-to" class="input mono" type="date" value="2027-01-31" />
+                </div>
+                <div class="field" style="width: 155px;">
+                  <label for="alert-today">Ngày kiểm tra</label>
+                  <input id="alert-today" class="input mono" type="date" value="2026-12-15" />
+                </div>
+                <div class="field" style="width: 105px;">
+                  <label for="alert-topk">Số lượng Top</label>
+                  <input id="alert-topk" class="input mono" type="number" value="10" min="1" max="50" />
+                </div>
+                <div class="field" style="justify-content: center; padding-bottom: 7px;">
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                    <input id="alert-only-avail" type="checkbox" checked />
+                    <span>Chỉ lô còn hàng (&gt; 0)</span>
+                  </label>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Kiểm tra cảnh báo</button>
+            </form>
+          </div>
+
+          <div class="summary-3">
+            <button type="button" class="kpi-card warn-accent" data-alert-view="lowstock" id="alert-card-lowstock">
+              <div class="kpi-top">
+                <span class="kpi-label">Vật tư thiếu hàng</span>
+                <span class="badge badge-warn">Ưu tiên nhập</span>
+              </div>
+              <div class="kpi-value" id="alert-count-lowstock">--</div>
+              <div class="kpi-hint">Bấm để chỉ xem nhóm này</div>
+            </button>
+
+            <button type="button" class="kpi-card" data-alert-view="expiring" id="alert-card-expiring">
+              <div class="kpi-top">
+                <span class="kpi-label">Lô sắp hết hạn</span>
+                <span class="badge badge-info">Trong khoảng lọc</span>
+              </div>
+              <div class="kpi-value" id="alert-count-expiring">--</div>
+              <div class="kpi-hint">Sắp xếp theo hạn tăng dần</div>
+            </button>
+
+            <button type="button" class="kpi-card danger-accent" data-alert-view="expired" id="alert-card-expired">
+              <div class="kpi-top">
+                <span class="kpi-label">Lô đã quá hạn</span>
+                <span class="badge badge-danger">&lt; Ngày kiểm tra</span>
+              </div>
+              <div class="kpi-value" id="alert-count-expired">--</div>
+              <div class="kpi-hint">Cần kiểm tra &amp; hủy lô</div>
+            </button>
+          </div>
+
+          <div class="toolbar" style="margin-bottom: 12px;">
+            <span class="card-sub" id="alert-view-label">Đang hiển thị cả 3 nhóm cảnh báo.</span>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-alerts-show-all" hidden>Hiện tất cả 3 nhóm</button>
+          </div>
+
           <div class="stack-col">
-            <div class="card">
+            <div class="card" id="alert-sec-lowstock">
               <div class="card-header">
                 <div>
-                  <h3 class="card-title">Cây Nhị phân MinHeap FEFO &amp; Mảng chỉ số 0</h3>
-                  <p class="card-sub">Nút gốc [0] (nền xanh mint) luôn là lô có hạn sử dụng sớm nhất.</p>
-                </div>
-                <div class="toolbar" style="margin-bottom:0;">
-                  <div class="field" style="min-width: 240px;">
-                    <label for="viz-item-select">Vật tư đang xem</label>
-                    <select id="viz-item-select" class="select"></select>
-                  </div>
-                  <span id="viz-heap-badge" class="badge badge-ok">Hợp lệ</span>
+                  <h2 class="card-title">Vật tư cần nhập bổ sung (Top-K)</h2>
+                  <p class="card-sub">Ưu tiên theo mức thiếu hụt so với ngưỡng cảnh báo (MinHeap ItemLowStockLess).</p>
                 </div>
               </div>
-
-              <div class="viz-canvas" id="viz-heap-svg" aria-label="Biểu đồ cây MinHeap FEFO"></div>
-              <div class="heap-array" id="viz-heap-array" aria-label="Mảng liên tiếp của MinHeap"></div>
-              <div id="viz-node-detail" class="lookup-box" style="margin-top: 12px;">
-                <p class="card-sub">Bấm vào nút bất kỳ trên cây để xem công thức cha / con trái / con phải.</p>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã VT</th>
+                      <th>Tên vật tư</th>
+                      <th>ĐVT</th>
+                      <th class="text-right">Tồn</th>
+                      <th class="text-right">Ngưỡng</th>
+                      <th class="text-right">Chênh lệch</th>
+                      <th class="text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="alerts-lowstock-tbody"></tbody>
+                </table>
               </div>
             </div>
 
-            <div class="grid-equal">
-              <div class="card">
+            <div class="grid-2">
+              <div class="card" id="alert-sec-expiring">
                 <div class="card-header">
                   <div>
-                    <h3 class="card-title">CancellableQueue (HashTable &rarr; DoublyLinkedList)</h3>
-                    <p class="card-sub">Con trỏ Node* nối trực tiếp từ khóa applyid sang node danh sách.</p>
+                    <h2 class="card-title">Lô sắp hết hạn trong khoảng lọc</h2>
+                    <p class="card-sub">Truy vấn khoảng ngày [from..to] trên ExpiryIndex.</p>
                   </div>
-                  <span id="viz-cq-badge" class="badge badge-ok">Khớp 100%</span>
                 </div>
-                <div class="viz-canvas" id="viz-cq-svg" aria-label="Sơ đồ con trỏ CancellableQueue"></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Lô</th>
+                        <th>Vật tư</th>
+                        <th>Kệ</th>
+                        <th>Hạn dùng</th>
+                        <th class="text-right">Còn lại</th>
+                        <th>Mức độ</th>
+                      </tr>
+                    </thead>
+                    <tbody id="alerts-expiry-tbody"></tbody>
+                  </table>
+                </div>
               </div>
 
+              <div class="card" id="alert-sec-expired">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Lô đã quá hạn sử dụng</h2>
+                    <p class="card-sub">Các lô có hạn dùng nhỏ hơn ngày kiểm tra.</p>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Lô</th>
+                        <th>Vật tư</th>
+                        <th>Kệ</th>
+                        <th>Hạn dùng</th>
+                        <th class="text-right">Còn lại</th>
+                      </tr>
+                    </thead>
+                    <tbody id="alerts-expired-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. DSA Visualization, Self-Test & Benchmark Panel -->
+        <section class="tab-panel" role="tabpanel" id="panel-viz" aria-labelledby="tab-btn-viz" hidden>
+          <div id="viz-subtabs" class="status-tabs" role="group" aria-label="Chọn phần hiển thị DSA">
+            <button type="button" class="status-tab active" data-viz-view="all">Tất cả</button>
+            <button type="button" class="status-tab" data-viz-view="structures">Cấu trúc dữ liệu RAM</button>
+            <button type="button" class="status-tab" data-viz-view="selftest">Kiểm thử C++ (4/4)</button>
+            <button type="button" class="status-tab" data-viz-view="benchmark">Benchmark 10k vs 100k</button>
+          </div>
+
+          <div class="stack-col">
+            <div id="viz-sec-structures" class="stack-col">
               <div class="card">
                 <div class="card-header">
                   <div>
-                    <h3 class="card-title">HashTable, ExpiryIndex &amp; Trie Tiền tố</h3>
-                    <p class="card-sub">Theo dõi Load Factor thực tế (ngưỡng 0.75) cùng chỉ mục cây và Trie.</p>
+                    <h2 class="card-title">Cây Nhị phân MinHeap FEFO &amp; Mảng chỉ số 0</h2>
+                    <p class="card-sub">Nút gốc [0] (nền xanh) luôn là lô có hạn sử dụng sớm nhất. Bấm vào từng nút để xem chỉ số cha/con.</p>
+                  </div>
+                  <div class="toolbar-right" style="align-items: center;">
+                    <div class="field" style="min-width: 240px;">
+                      <label for="viz-item-select" class="sr-only">Vật tư đang xem</label>
+                      <select id="viz-item-select" class="select"></select>
+                    </div>
+                    <span id="viz-heap-badge" class="badge badge-ok">Hợp lệ</span>
                   </div>
                 </div>
-                <div id="viz-hashtable-stats"></div>
+
+                <div class="viz-canvas" id="viz-heap-svg" aria-label="Biểu đồ cây MinHeap FEFO"></div>
+                <div class="heap-array" id="viz-heap-array" aria-label="Mảng liên tiếp của MinHeap"></div>
+                <div id="viz-node-detail" style="margin-top: 12px;">
+                  <p class="card-sub">Bấm vào nút bất kỳ trên cây để xem công thức cha / con trái / con phải.</p>
+                </div>
+              </div>
+
+              <div class="grid-2">
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">CancellableQueue (HashTable &rarr; DoublyLinkedList)</h2>
+                      <p class="card-sub">Con trỏ Node* từ khóa applyid tới node danh sách cho phép hủy O(1).</p>
+                    </div>
+                    <span id="viz-cq-badge" class="badge badge-ok">Khớp 100%</span>
+                  </div>
+                  <div class="viz-canvas" id="viz-cq-svg" aria-label="Sơ đồ con trỏ CancellableQueue"></div>
+                </div>
+
+                <div class="card">
+                  <div class="card-header">
+                    <div>
+                      <h2 class="card-title">HashTable, ExpiryIndex &amp; Trie Tiền tố</h2>
+                      <p class="card-sub">Theo dõi Load Factor (ngưỡng Rehash 0.75) cùng chỉ mục cây và Trie.</p>
+                    </div>
+                  </div>
+                  <div id="viz-hashtable-stats"></div>
+                </div>
               </div>
             </div>
 
-            <!-- C++ Self-Test Card -->
-            <div class="card">
+            <div class="card" id="viz-sec-selftest">
               <div class="card-header">
                 <div>
-                  <h3 class="card-title">Kiểm thử Tự động C++ Trực tiếp (Self-Test 4/4)</h3>
-                  <p class="card-sub">Kiểm tra trực tiếp DynamicArray, CsvStorage Round-Trip, BinarySearch và bất biến RAM hiện tại.</p>
+                  <h2 class="card-title">Kiểm thử Tự động C++ Trực tiếp (Self-Test 4/4)</h2>
+                  <p class="card-sub">Kiểm tra DynamicArray, CsvStorage Round-Trip, BinarySearch và bất biến toàn hệ thống RAM.</p>
                 </div>
-                <div class="btn-row" style="align-items:center;">
-                  <span id="selftest-badge" class="badge badge-info">Sẵn sàng chạy</span>
+                <div class="btn-row">
+                  <span id="selftest-badge" class="badge badge-neutral">Sẵn sàng chạy</span>
                   <button type="button" class="btn btn-primary" id="btn-run-selftest">Chạy Self-Test DSA (4/4)</button>
                 </div>
               </div>
               <div id="selftest-results">
-                <p class="card-sub">Bấm nút <strong>Chạy Self-Test DSA (4/4)</strong> để chạy kiểm thử C++ trực tiếp ngay trên trình duyệt.</p>
+                <p class="card-sub">Bấm nút <strong>Chạy Self-Test DSA (4/4)</strong> để chạy kiểm thử C++ trực tiếp trên server.</p>
               </div>
             </div>
 
-            <div class="card">
+            <div class="card" id="viz-sec-benchmark">
               <div class="card-header">
                 <div>
-                  <h3 class="card-title">Benchmark C++ Thực nghiệm (10,000 vs 100,000 bản ghi)</h3>
-                  <p class="card-sub">Đo trực tiếp từ BenchmarkRunner::runAllAndExport.</p>
+                  <h2 class="card-title">Benchmark C++ Thực nghiệm (10,000 vs 100,000 bản ghi)</h2>
+                  <p class="card-sub">So sánh thời gian chạy giữa thuật toán tuyến tính O(n) và các cấu trúc dữ liệu tối ưu.</p>
                 </div>
-                <div class="toolbar" style="margin-bottom: 0;">
-                  <div class="field" style="width: 150px;">
-                    <label for="bench-scale-select">Quy mô</label>
+                <div class="toolbar-right" style="align-items: center;">
+                  <div class="field" style="width: 155px;">
+                    <label for="bench-scale-select" class="sr-only">Quy mô</label>
                     <select id="bench-scale-select" class="select">
                       <option value="100000">100,000 mục</option>
                       <option value="10000">10,000 mục</option>
@@ -674,8 +744,8 @@
                     <tr>
                       <th>Quy mô</th>
                       <th>Tác vụ</th>
-                      <th class="text-right">Naive (ms)</th>
-                      <th class="text-right">DSA (ms)</th>
+                      <th class="text-right">Naive O(n) (ms)</th>
+                      <th class="text-right">DSA tối ưu (ms)</th>
                       <th class="text-right">Tăng tốc</th>
                     </tr>
                   </thead>
@@ -686,25 +756,137 @@
           </div>
         </section>
       </main>
-
-      <!-- Slim Desktop ERP Bottom Status Bar -->
-      <footer class="status-bar" aria-label="Thanh trạng thái hệ thống">
-        <div class="status-bar-group">
-          <span class="status-live">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>RAM C++17</span>
-          </span>
-          <span id="sb-batches">Batches: --</span>
-          <span id="sb-lf">HashTable LF: --</span>
-        </div>
-        <div class="status-bar-group">
-          <span id="sb-cq">Queue: --</span>
-          <span id="sb-expiry">ExpiryIndex: --</span>
-          <span id="sb-trie">Trie: --</span>
-        </div>
-      </footer>
     </div>
   </div>
+
+  <!-- Shared Drawer Backdrop -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden aria-hidden="true"></div>
+
+  <!-- Drawer 1: Add Item -->
+  <section id="drawer-add-item" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-add-item-title" hidden>
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawer-add-item-title" class="drawer-title">Thêm danh mục vật tư mới</h2>
+        <p class="drawer-sub">Tự động đưa vào HashTable, cây Trie tìm tên và khởi tạo MinHeap.</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-close-add-item" aria-label="Đóng">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div id="item-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+      <form id="add-item-form" novalidate>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="new-item-name">Tên vật tư *</label>
+            <input id="new-item-name" class="input" type="text" placeholder="Ví dụ: Dung dịch Ringer Lactate" aria-describedby="err-item-name" />
+            <span id="err-item-name" class="field-error"></span>
+          </div>
+          <div class="field">
+            <label for="new-item-cat">Nhóm hàng</label>
+            <input id="new-item-cat" class="input" type="text" value="Vat tu" aria-describedby="err-item-cat" />
+            <span id="err-item-cat" class="field-error"></span>
+          </div>
+          <div class="field">
+            <label for="new-item-unit">Đơn vị tính</label>
+            <input id="new-item-unit" class="input" type="text" value="Hop" aria-describedby="err-item-unit" />
+            <span id="err-item-unit" class="field-error"></span>
+          </div>
+          <div class="field">
+            <label for="new-item-price">Đơn giá (VND)</label>
+            <input id="new-item-price" class="input mono" type="number" min="0" value="30000" aria-describedby="err-item-price" />
+            <span id="err-item-price" class="field-error"></span>
+          </div>
+          <div class="field">
+            <label for="new-item-thresh">Ngưỡng cảnh báo</label>
+            <input id="new-item-thresh" class="input mono" type="number" min="0" value="50" aria-describedby="err-item-thresh" />
+            <span id="err-item-thresh" class="field-error"></span>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-outline" id="btn-cancel-add-item">Hủy</button>
+      <button type="submit" form="add-item-form" class="btn btn-primary">Xác nhận thêm vật tư</button>
+    </div>
+  </section>
+
+  <!-- Drawer 2: Item Detail & Edit & MC1 Comparison -->
+  <section id="drawer-item-detail" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-item-title" hidden>
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawer-item-title" class="drawer-title">Chi tiết vật tư</h2>
+        <p id="drawer-item-sub" class="drawer-sub">Danh sách lô FEFO và đối chiếu tốc độ tìm kiếm.</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-close-item-detail" aria-label="Đóng">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawer-item-body">
+      <p class="card-sub">Đang tải thông tin...</p>
+    </div>
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-outline" id="btn-drawer-heap-item">Xem cây MinHeap</button>
+      <button type="button" class="btn btn-primary" id="btn-drawer-inbound-item">+ Nhập thêm lô</button>
+    </div>
+  </section>
+
+  <!-- Drawer 3: Create Order -->
+  <section id="drawer-create-order" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-create-order-title" hidden>
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawer-create-order-title" class="drawer-title">Tạo đơn yêu cầu xuất kho</h2>
+        <p class="drawer-sub">Đơn mới sẽ vào cuối hàng đợi FIFO với trạng thái chờ duyệt.</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-close-create-order" aria-label="Đóng">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body">
+      <div id="order-error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+      <form id="order-form" novalidate>
+        <div class="form-grid">
+          <div class="field full">
+            <label for="ord-requester">Khoa / Phòng yêu cầu *</label>
+            <input id="ord-requester" class="input" type="text" placeholder="Ví dụ: KHOA-HOI-SUC" aria-describedby="err-ord-requester" />
+            <span id="err-ord-requester" class="field-error"></span>
+          </div>
+          <div class="field full">
+            <label for="ord-date">Ngày tạo đơn</label>
+            <input id="ord-date" class="input mono" type="date" value="2026-12-15" aria-describedby="err-ord-date" />
+            <span id="err-ord-date" class="field-error"></span>
+          </div>
+          <div class="field full">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+              <label>Danh sách vật tư yêu cầu *</label>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-add-order-line">+ Thêm dòng</button>
+            </div>
+            <div id="order-lines" class="order-lines"></div>
+            <span id="err-ord-lines" class="field-error"></span>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-outline" id="btn-cancel-create-order">Hủy</button>
+      <button type="submit" form="order-form" class="btn btn-primary">Gửi vào hàng đợi xuất</button>
+    </div>
+  </section>
+
+  <!-- Drawer 4: Order Detail -->
+  <section id="drawer-order-detail" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-order-title" hidden>
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawer-order-title" class="drawer-title">Chi tiết đơn xuất</h2>
+        <p id="drawer-order-sub" class="drawer-sub">Thông tin vật tư yêu cầu và phân bổ lô FEFO.</p>
+      </div>
+      <button type="button" class="icon-btn" id="btn-close-order-detail" aria-label="Đóng">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+      </button>
+    </div>
+    <div class="drawer-body" id="drawer-order-body"></div>
+    <div class="drawer-footer" id="drawer-order-footer"></div>
+  </section>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
