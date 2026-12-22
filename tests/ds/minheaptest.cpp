@@ -80,6 +80,10 @@ int main() {
     assert(h2.pop() == 1);
     assert(h2.pop() == 7);
     assert(h2.pop() == 9);
+    h2.assign(nullptr, 5);
+    assert(h2.isEmpty());
+    h2.assign(arr, -1);
+    assert(h2.isEmpty());
 
     // 8. Test FefoDispatcher: xuat qua nhieu lo
     Batch batches[] = {
