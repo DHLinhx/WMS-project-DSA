@@ -114,6 +114,15 @@ int main() {
     assert(engine.findBatch(2101) != nullptr && engine.findBatch(2102) == nullptr);
     assert(inv.findById(1011)->totalcount == 50);
 
+    assert(engine.addBatch(Batch{2199, 1011, "E1-99", 20270401, 25, 25}));
+    assert(inv.findById(1011)->totalcount == 75);
+    assert(engine.removeBatch(2199));
+    assert(!engine.removeBatch(2199));
+    assert(engine.findBatch(2199) == nullptr);
+    assert(engine.expiryIndex().find(20270401, 2199) == nullptr);
+    assert(inv.findById(1011)->totalcount == 50);
+    assert(engine.outOrders().size() == 1); 
+
     ExpiryAlertService alertSvc;
     DynamicArray<Batch> expiring = alertSvc.getExpiringBatches(engine.expiryIndex(), 20261215, 20261231, true);
     bool has2001 = false;
