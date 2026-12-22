@@ -4,19 +4,17 @@
 #include <string>
 
 #include "../../core/algorithm/BinarySearch.hpp"
-#include "../../core/algorithm/fefodispatcher.hpp"
 #include "../../core/ds/DynamicArray.hpp"
-#include "../../core/ds/ExpiryIndex.hpp"
 #include "../../core/ds/Stack.hpp"
-#include "../../core/ds/Trie.hpp"
-#include "../../core/ds/hashtable.hpp"
 #include "../../core/model/applyorder.hpp"
 #include "../../core/model/batch.hpp"
 #include "../../core/model/item.hpp"
 #include "../../core/model/orderaction.hpp"
+#include "../../core/model/outorder.hpp"
 #include "../../core/service/ExpiryAlertService.hpp"
 #include "../../core/service/InboundService.hpp"
-#include "../../core/service/OrderDispatchService.hpp"
+#include "../../core/service/InventoryService.hpp"
+#include "../../core/service/WarehouseEngine.hpp"
 #include "../../persistence/CsvStorage.hpp"
 #include "HttpServer.hpp"
 
@@ -38,31 +36,27 @@ private:
   CsvStorage storage_;
   BinarySearch binarySearch_;
 
-  HashTable<int, Item> itemTable_;
-  DynamicArray<int> itemIds_;
-  DynamicArray<Batch *> batches_;
-  HashTable<int, Batch *> batchTable_;
-  HashTable<int, BatchMinHeap *> itemHeaps_;
-  ExpiryIndex expiryIndex_;
-  Trie nameTrie_;
-
-  Stack<OrderAction> undoStack_;
-  DynamicArray<OrderAction> undoMirror_;
-
+  // Tang 2: Core Engine & Services (Linh, Dieu, Hao, Huy)
+  WarehouseEngine engine_;
+  InventoryService inventoryService_;
   ExpiryAlertService expiryAlertService_;
   InboundService *inboundService_;
-  DynamicArray<OrderAction> stagingUndoMirror_;
 
-  OrderDispatchService *dispatchService_;
-  DynamicArray<ApplyOrder> historicalOrders_;
+  // Lich su Undo & phieu xuat phien lam viec cho Web
+  Stack<OrderAction> undoStack_;
+  DynamicArray<OrderAction> undoMirror_;
+  DynamicArray<OrderAction> stagingUndoMirror_;
+  DynamicArray<OutOrder> sessionOutOrders_;
 
   int nextItemId_;
   int nextBatchId_;
   int nextApplyId_;
+  int nextSessionOutId_;
 
   void clearState();
-  void syncBatchesForItem(int itemId);
+  void rebuildEngineWithoutBatch(int targetBatchId);
   DynamicArray<Item> collectAllItems() const;
+  DynamicArray<Batch> collectAllBatches() const;
   HttpResponse jsonResponse(int status, const std::string &body) const;
   HttpResponse errorResponse(int status, const std::string &msg) const;
 

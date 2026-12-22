@@ -42,7 +42,6 @@ bool isValidDateYyyymmdd(int d) {
   return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
-// Tim gia tri sau key JSON don gian (ho tro chuoi, so, mang/object)
 std::size_t findJsonKeyValuePos(const std::string &json,
                                 const std::string &key) {
   std::string needle = "\"" + key + "\"";
@@ -232,7 +231,7 @@ DynamicArray<BenchmarkRowInternal> readBenchmarkCsv(const std::string &csvPath,
   }
   existsOut = true;
   std::string line;
-  std::getline(fin, line); // header
+  std::getline(fin, line);
   while (std::getline(fin, line)) {
     if (line.empty())
       continue;
@@ -287,47 +286,26 @@ serializeBenchmarkRows(const DynamicArray<BenchmarkRowInternal> &rows) {
 } // namespace
 
 Routes::Routes(const std::string &dataDir, const std::string &benchmarkCsvPath)
-    : dataDir_(dataDir), benchmarkCsvPath_(benchmarkCsvPath), itemTable_(101),
-      batchTable_(211), itemHeaps_(101), inboundService_(nullptr),
-      dispatchService_(nullptr), nextItemId_(1001), nextBatchId_(2001),
-      nextApplyId_(3001) {}
+    : dataDir_(dataDir), benchmarkCsvPath_(benchmarkCsvPath),
+      inventoryService_(engine_), inboundService_(nullptr), nextItemId_(1001),
+      nextBatchId_(2001), nextApplyId_(3001), nextSessionOutId_(1) {}
 
 Routes::~Routes() { clearState(); }
 
 void Routes::clearState() {
-  for (int i = 0; i < itemIds_.size(); ++i) {
-    BatchMinHeap **hp = itemHeaps_.find(itemIds_[i]);
-    if (hp != nullptr && *hp != nullptr) {
-      delete *hp;
-      *hp = nullptr;
-    }
-  }
-  itemHeaps_.clear();
-
-  for (int i = 0; i < batches_.size(); ++i) {
-    delete batches_[i];
-  }
-  batches_.clear();
-  batchTable_.clear();
-  itemTable_.clear();
-  itemIds_.clear();
-  expiryIndex_.clear();
-  nameTrie_.clear();
+  engine_.clear();
   undoStack_.clear();
   undoMirror_.clear();
   stagingUndoMirror_.clear();
-  historicalOrders_.clear();
+  sessionOutOrders_.clear();
 
   delete inboundService_;
   inboundService_ = nullptr;
-  delete dispatchService_;
-  dispatchService_ = nullptr;
 }
 
 void Routes::load() {
   clearState();
   inboundService_ = new InboundService();
-  dispatchService_ = new OrderDispatchService();
 
   WarehouseData raw = storage_.loadAll(dataDir_);
   int maxItem = 1000;
@@ -335,43 +313,31 @@ void Routes::load() {
   int maxApply = 3000;
 
   for (int i = 0; i < raw.items.size(); ++i) {
-    const Item &it = raw.items[i];
-    itemTable_.insert(it.itemid, it);
-    itemIds_.push_back(it.itemid);
-    itemHeaps_.insert(it.itemid, new BatchMinHeap());
-    nameTrie_.insert(it.itemname, it.itemid);
+    Item it = raw.items[i];
+    it.totalcount = 0; // Tinh lai chinh xac tu cac Batch de khong cong doi
+    inventoryService_.addItem(it);
     if (it.itemid > maxItem)
       maxItem = it.itemid;
   }
 
   for (int i = 0; i < raw.batches.size(); ++i) {
-    Batch *bp = new Batch(raw.batches[i]);
-    batches_.push_back(bp);
-    batchTable_.insert(bp->batchid, bp);
-    expiryIndex_.insert(*bp);
-
-    BatchMinHeap **hp = itemHeaps_.find(bp->itemid);
-    if (hp != nullptr && *hp != nullptr && bp->allowcount > 0) {
-      (*hp)->push(bp);
-    }
-    if (bp->batchid > maxBatch)
-      maxBatch = bp->batchid;
+    const Batch &b = raw.batches[i];
+    engine_.addBatch(b);
+    if (b.batchid > maxBatch)
+      maxBatch = b.batchid;
   }
 
   for (int i = 0; i < raw.applyOrders.size(); ++i) {
     const ApplyOrder &ord = raw.applyOrders[i];
     if (ord.applyid > maxApply)
       maxApply = ord.applyid;
-    if (ord.status == ApplyOrderStatus::pending) {
-      dispatchService_->submitOrder(ord);
-    } else {
-      historicalOrders_.push_back(ord);
-    }
+    engine_.loadHistoricalOrder(ord);
   }
 
   nextItemId_ = maxItem + 1;
   nextBatchId_ = maxBatch + 1;
   nextApplyId_ = maxApply + 1;
+  nextSessionOutId_ = 1;
 }
 
 bool Routes::save() {
@@ -383,31 +349,21 @@ bool Routes::save() {
     out.items.push_back(items[i]);
   }
 
-  DynamicArray<Batch> copiedBatches;
-  for (int i = 0; i < batches_.size(); ++i) {
-    copiedBatches.push_back(*batches_[i]);
-  }
-  mergeSort(
-      copiedBatches.data(), copiedBatches.size(),
-      [](const Batch &a, const Batch &b) { return a.batchid < b.batchid; });
-  for (int i = 0; i < copiedBatches.size(); ++i) {
-    out.batches.push_back(copiedBatches[i]);
+  DynamicArray<Batch> batches = collectAllBatches();
+  mergeSort(batches.data(), batches.size(),
+            [](const Batch &a, const Batch &b) { return a.batchid < b.batchid; });
+  for (int i = 0; i < batches.size(); ++i) {
+    out.batches.push_back(batches[i]);
   }
 
   DynamicArray<ApplyOrder> allOrders;
-  for (int i = 0; i < historicalOrders_.size(); ++i) {
-    allOrders.push_back(historicalOrders_[i]);
-  }
-  if (dispatchService_ != nullptr) {
-    const auto &processed = dispatchService_->getProcessedOrders();
-    for (auto *curr = processed.getHead(); curr != nullptr; curr = curr->next) {
-      allOrders.push_back(curr->data);
-    }
-    dispatchService_->getPendingQueue().forEach(
-        [&allOrders](const CancellableQueue<int, ApplyOrder>::Entry &entry) {
-          allOrders.push_back(entry.value);
-        });
-  }
+  engine_.pendingOrders().forEach(
+      [&allOrders](const CancellableQueue<int, ApplyOrder>::Entry &entry) {
+        allOrders.push_back(entry.value);
+      });
+  engine_.doneOrders().foreach(
+      [&allOrders](int, const ApplyOrder &o) { allOrders.push_back(o); });
+
   mergeSort(allOrders.data(), allOrders.size(),
             [](const ApplyOrder &a, const ApplyOrder &b) {
               return a.applyid < b.applyid;
@@ -420,27 +376,48 @@ bool Routes::save() {
   return true;
 }
 
-DynamicArray<Item> Routes::collectAllItems() const {
-  DynamicArray<Item> res(itemIds_.size() > 0 ? itemIds_.size() : 4);
-  for (int i = 0; i < itemIds_.size(); ++i) {
-    const Item *it = itemTable_.find(itemIds_[i]);
-    if (it != nullptr)
-      res.push_back(*it);
+void Routes::rebuildEngineWithoutBatch(int targetBatchId) {
+  DynamicArray<Item> items = collectAllItems();
+  DynamicArray<Batch> batches = collectAllBatches();
+  DynamicArray<ApplyOrder> pending;
+  engine_.pendingOrders().forEach(
+      [&pending](const CancellableQueue<int, ApplyOrder>::Entry &entry) {
+        pending.push_back(entry.value);
+      });
+  DynamicArray<ApplyOrder> done;
+  engine_.doneOrders().foreach(
+      [&done](int, const ApplyOrder &o) { done.push_back(o); });
+
+  engine_.clear();
+
+  for (int i = 0; i < items.size(); ++i) {
+    Item it = items[i];
+    it.totalcount = 0;
+    inventoryService_.addItem(it);
   }
+  for (int i = 0; i < batches.size(); ++i) {
+    if (batches[i].batchid == targetBatchId)
+      continue;
+    engine_.addBatch(batches[i]);
+  }
+  for (int i = 0; i < pending.size(); ++i) {
+    engine_.submitOrder(pending[i]);
+  }
+  for (int i = 0; i < done.size(); ++i) {
+    engine_.loadHistoricalOrder(done[i]);
+  }
+}
+
+DynamicArray<Item> Routes::collectAllItems() const {
+  DynamicArray<Item> res(engine_.itemCount() > 0 ? engine_.itemCount() : 4);
+  engine_.items().foreach([&res](int, const Item &it) { res.push_back(it); });
   return res;
 }
 
-void Routes::syncBatchesForItem(int itemId) {
-  int total = 0;
-  for (int i = 0; i < batches_.size(); ++i) {
-    if (batches_[i]->itemid == itemId && batches_[i]->allowcount > 0) {
-      total += batches_[i]->allowcount;
-    }
-  }
-  Item *it = itemTable_.find(itemId);
-  if (it != nullptr) {
-    it->totalcount = total;
-  }
+DynamicArray<Batch> Routes::collectAllBatches() const {
+  DynamicArray<Batch> res(engine_.batchCount() > 0 ? engine_.batchCount() : 4);
+  engine_.batches().foreach([&res](int, const Batch &b) { res.push_back(b); });
+  return res;
 }
 
 HttpResponse Routes::jsonResponse(int status, const std::string &body) const {
@@ -551,10 +528,9 @@ HttpResponse Routes::handleHealth() const {
   std::ostringstream oss;
   oss << "{"
       << "\"status\":\"ok\","
-      << "\"itemCount\":" << itemTable_.size() << ","
-      << "\"batchCount\":" << batches_.size() << ","
-      << "\"pendingCount\":"
-      << (dispatchService_ ? dispatchService_->pendingCount() : 0) << ","
+      << "\"itemCount\":" << engine_.itemCount() << ","
+      << "\"batchCount\":" << engine_.batchCount() << ","
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << ","
       << "\"undoCount\":" << undoStack_.size() << "}";
   return jsonResponse(200, oss.str());
 }
@@ -600,21 +576,15 @@ HttpResponse Routes::handlePrefixItems(const HttpRequest &req) const {
   if (query.empty()) {
     matched = collectAllItems();
   } else if (isAllDigits(query)) {
-    for (int i = 0; i < itemIds_.size(); ++i) {
-      std::string idStr = std::to_string(itemIds_[i]);
+    DynamicArray<Item> all = collectAllItems();
+    for (int i = 0; i < all.size(); ++i) {
+      std::string idStr = std::to_string(all[i].itemid);
       if (idStr.rfind(query, 0) == 0) {
-        const Item *it = itemTable_.find(itemIds_[i]);
-        if (it != nullptr)
-          matched.push_back(*it);
+        matched.push_back(all[i]);
       }
     }
   } else {
-    DynamicArray<int> ids = nameTrie_.searchPrefix(query);
-    for (int i = 0; i < ids.size(); ++i) {
-      const Item *it = itemTable_.find(ids[i]);
-      if (it != nullptr)
-        matched.push_back(*it);
-    }
+    matched = inventoryService_.searchByPrefix(query);
   }
 
   mergeSort(matched.data(), matched.size(),
@@ -630,7 +600,7 @@ HttpResponse Routes::handlePrefixItems(const HttpRequest &req) const {
 }
 
 HttpResponse Routes::handleGetItemById(int itemId) const {
-  const Item *hashFound = itemTable_.find(itemId);
+  const Item *hashFound = inventoryService_.findById(itemId);
   DynamicArray<Item> sorted = collectAllItems();
   mergeSort(sorted.data(), sorted.size(),
             [](const Item &a, const Item &b) { return a.itemid < b.itemid; });
@@ -642,18 +612,18 @@ HttpResponse Routes::handleGetItemById(int itemId) const {
   }
 
   DynamicArray<Batch> itemBatches;
-  for (int i = 0; i < batches_.size(); ++i) {
-    if (batches_[i]->itemid == itemId) {
-      itemBatches.push_back(*batches_[i]);
+  engine_.batches().foreach([&itemBatches, itemId](int, const Batch &b) {
+    if (b.itemid == itemId) {
+      itemBatches.push_back(b);
     }
-  }
+  });
   mergeSort(itemBatches.data(), itemBatches.size(), BatchFefoLess());
 
   DynamicArray<Batch> heapOrder;
-  BatchMinHeap *const *hp = itemHeaps_.find(itemId);
-  if (hp != nullptr && *hp != nullptr) {
-    for (std::size_t i = 0; i < (*hp)->size(); ++i) {
-      heapOrder.push_back(*(*hp)->at(i));
+  const BatchMinHeap *hp = engine_.findFefoHeap(itemId);
+  if (hp != nullptr) {
+    for (std::size_t i = 0; i < hp->size(); ++i) {
+      heapOrder.push_back(*(hp->at(i)));
     }
   }
 
@@ -702,21 +672,61 @@ HttpResponse Routes::handleCreateItem(const HttpRequest &req) {
   if (item.price < 0 || item.remindthreshold < 0) {
     return errorResponse(400, "Gia va nguong canh bao phai >= 0");
   }
-  if (itemTable_.contains(item.itemid)) {
+  if (inventoryService_.findById(item.itemid) != nullptr) {
     return errorResponse(400, "Ma vat tu (itemid) da ton tai: " +
                                   std::to_string(item.itemid));
   }
 
+  if (!inventoryService_.addItem(item)) {
+    return errorResponse(400, "Khong the them vat tu vao InventoryService");
+  }
   if (item.itemid >= nextItemId_) {
     nextItemId_ = item.itemid + 1;
   }
 
-  itemTable_.insert(item.itemid, item);
-  itemIds_.push_back(item.itemid);
-  itemHeaps_.insert(item.itemid, new BatchMinHeap());
-  nameTrie_.insert(item.itemname, item.itemid);
+  const Item *saved = inventoryService_.findById(item.itemid);
+  return jsonResponse(
+      201, "{\"item\":" + JsonSerializer::toJson(saved ? *saved : item) + "}");
+}
 
-  return jsonResponse(201, "{\"item\":" + JsonSerializer::toJson(item) + "}");
+HttpResponse Routes::handleUpdateItem(int itemId, const HttpRequest &req) {
+  const Item *cur = inventoryService_.findById(itemId);
+  if (cur == nullptr) {
+    return errorResponse(
+        404, "Khong tim thay vat tu itemid=" + std::to_string(itemId));
+  }
+
+  Item updated = *cur;
+  jsonGetString(req.body, "itemname", updated.itemname);
+  jsonGetString(req.body, "category", updated.category);
+  jsonGetString(req.body, "unit", updated.unit);
+  jsonGetLongLong(req.body, "price", updated.price);
+  jsonGetInt(req.body, "remindthreshold", updated.remindthreshold);
+
+  if (updated.itemname.empty()) {
+    return errorResponse(400, "Ten vat tu (itemname) khong duoc de trong");
+  }
+  if (hasCsvUnsafeChars(updated.itemname) ||
+      hasCsvUnsafeChars(updated.category) || hasCsvUnsafeChars(updated.unit)) {
+    return errorResponse(
+        400, "Du lieu chuoi khong duoc chua dau phay hoac xuong dong");
+  }
+  if (updated.price < 0 || updated.remindthreshold < 0) {
+    return errorResponse(400, "Gia va nguong canh bao phai >= 0");
+  }
+  if (updated.category.empty())
+    updated.category = "Vat tu";
+  if (updated.unit.empty())
+    updated.unit = "Hop";
+
+  if (!inventoryService_.updateItem(updated)) {
+    return errorResponse(400, "Khong the cap nhat vat tu itemid=" +
+                                  std::to_string(itemId));
+  }
+  const Item *saved = inventoryService_.findById(itemId);
+  return jsonResponse(
+      200,
+      "{\"item\":" + JsonSerializer::toJson(saved ? *saved : updated) + "}");
 }
 
 HttpResponse Routes::handleGetBatches(const HttpRequest &req) const {
@@ -725,11 +735,11 @@ HttpResponse Routes::handleGetBatches(const HttpRequest &req) const {
       itemFilterStr.empty() ? 0 : parseIntOrDefault(itemFilterStr, -1);
 
   DynamicArray<Batch> result;
-  for (int i = 0; i < batches_.size(); ++i) {
-    if (filterItemId <= 0 || batches_[i]->itemid == filterItemId) {
-      result.push_back(*batches_[i]);
+  engine_.batches().foreach([&result, filterItemId](int, const Batch &b) {
+    if (filterItemId <= 0 || b.itemid == filterItemId) {
+      result.push_back(b);
     }
-  }
+  });
   mergeSort(result.data(), result.size(), BatchFefoLess());
 
   std::ostringstream oss;
@@ -749,8 +759,7 @@ HttpResponse Routes::handleInbound(const HttpRequest &req) {
   if (!jsonGetInt(req.body, "itemid", itemId)) {
     return errorResponse(400, "Thieu ma vat tu (itemid)");
   }
-  Item *item = itemTable_.find(itemId);
-  if (item == nullptr) {
+  if (inventoryService_.findById(itemId) == nullptr) {
     return errorResponse(404, "Khong tim thay vat tu itemid=" +
                                   std::to_string(itemId));
   }
@@ -771,37 +780,27 @@ HttpResponse Routes::handleInbound(const HttpRequest &req) {
   }
 
   int batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
-  if (batchTable_.contains(batchId)) {
+  if (engine_.findBatch(batchId) != nullptr) {
     return errorResponse(400, "Ma lo (batchid) da ton tai: " +
                                   std::to_string(batchId));
+  }
+
+  Batch b{batchId, itemId, slot, expiryDate, qty, qty};
+  if (!engine_.addBatch(b)) {
+    return errorResponse(400, "Khong the nhap lo vao WarehouseEngine");
   }
   if (batchId >= nextBatchId_) {
     nextBatchId_ = batchId + 1;
   }
 
-  Batch *bp = new Batch{batchId, itemId, slot, expiryDate, qty, qty};
-  batches_.push_back(bp);
-  batchTable_.insert(bp->batchid, bp);
-
-  BatchMinHeap **hp = itemHeaps_.find(itemId);
-  if (hp == nullptr || *hp == nullptr) {
-    BatchMinHeap *newHeap = new BatchMinHeap();
-    itemHeaps_.insert(itemId, newHeap);
-    newHeap->push(bp);
-  } else {
-    (*hp)->push(bp);
-  }
-
-  expiryIndex_.insert(*bp);
-  item->totalcount += bp->allowcount;
-
-  OrderAction action{OrderActionType::add, *bp};
+  OrderAction action{OrderActionType::add, b};
   undoStack_.push(action);
   undoMirror_.push_back(action);
 
+  const Item *item = inventoryService_.findById(itemId);
   std::ostringstream oss;
   oss << "{"
-      << "\"batch\":" << JsonSerializer::toJson(*bp) << ","
+      << "\"batch\":" << JsonSerializer::toJson(b) << ","
       << "\"item\":" << JsonSerializer::toJson(*item) << ","
       << "\"undoDepth\":" << undoStack_.size() << "}";
   return jsonResponse(201, oss.str());
@@ -813,42 +812,26 @@ HttpResponse Routes::handleInboundUndo() {
         400, "Stack Undo dang rong, khong co lo nhap nao de hoan tac");
   }
 
+  const OrderAction &topAct = undoStack_.peek();
+  if (topAct.type == OrderActionType::add) {
+    const Batch *liveBatch = engine_.findBatch(topAct.batch.batchid);
+    if (liveBatch != nullptr && liveBatch->allowcount < liveBatch->initialcount) {
+      return errorResponse(
+          400, "Lo #" + std::to_string(liveBatch->batchid) +
+                   " da duoc xuat kho mot phan, khong the thu hoi");
+    }
+  }
+
   OrderAction act = undoStack_.pop();
   if (!undoMirror_.empty())
     undoMirror_.pop_back();
 
-  if (act.type == OrderActionType::add) {
-    int targetBatchId = act.batch.batchid;
-    Batch **bpPtr = batchTable_.find(targetBatchId);
-    if (bpPtr != nullptr && *bpPtr != nullptr) {
-      Batch *bp = *bpPtr;
-      int itemId = bp->itemid;
-      int expDate = bp->expirydate;
-
-      BatchMinHeap **hp = itemHeaps_.find(itemId);
-      if (hp != nullptr && *hp != nullptr) {
-        (*hp)->removeIf([targetBatchId](const Batch *p) {
-          return p != nullptr && p->batchid == targetBatchId;
-        });
-      }
-      expiryIndex_.remove(expDate, targetBatchId);
-      batchTable_.remove(targetBatchId);
-
-      for (int i = 0; i < batches_.size(); ++i) {
-        if (batches_[i] == bp) {
-          for (int j = i; j + 1 < batches_.size(); ++j) {
-            batches_[j] = batches_[j + 1];
-          }
-          batches_.pop_back();
-          break;
-        }
-      }
-      delete bp;
-      syncBatchesForItem(itemId);
-    }
+  if (act.type == OrderActionType::add &&
+      engine_.findBatch(act.batch.batchid) != nullptr) {
+    rebuildEngineWithoutBatch(act.batch.batchid);
   }
 
-  const Item *updatedItem = itemTable_.find(act.batch.itemid);
+  const Item *updatedItem = inventoryService_.findById(act.batch.itemid);
   std::ostringstream oss;
   oss << "{"
       << "\"undone\":" << JsonSerializer::toJson(act) << ","
@@ -872,42 +855,190 @@ HttpResponse Routes::handleInboundStack() const {
   return jsonResponse(200, oss.str());
 }
 
-HttpResponse Routes::handleGetOrders() const {
-  DynamicArray<ApplyOrder> allProcessed;
-  for (int i = 0; i < historicalOrders_.size(); ++i) {
-    allProcessed.push_back(historicalOrders_[i]);
+HttpResponse Routes::handleGetInboundCart() const {
+  DynamicArray<Batch> staged =
+      inboundService_ ? inboundService_->getStagingBatches()
+                      : DynamicArray<Batch>();
+  DynamicArray<OrderAction> stagingTopFirst;
+  for (int i = stagingUndoMirror_.size() - 1; i >= 0; --i) {
+    stagingTopFirst.push_back(stagingUndoMirror_[i]);
   }
-  if (dispatchService_ != nullptr) {
-    const auto &runtimeProcessed = dispatchService_->getProcessedOrders();
-    for (auto *curr = runtimeProcessed.getHead(); curr != nullptr;
-         curr = curr->next) {
-      allProcessed.push_back(curr->data);
-    }
+  DynamicArray<OrderAction> committedTopFirst;
+  for (int i = undoMirror_.size() - 1; i >= 0; --i) {
+    committedTopFirst.push_back(undoMirror_[i]);
   }
 
   std::ostringstream oss;
   oss << "{"
-      << "\"pendingQueue\":"
-      << (dispatchService_
-              ? JsonSerializer::toJson(dispatchService_->getPendingQueue())
-              : "{\"size\":0,\"listSize\":0,\"mapSize\":0,\"isConsistent\":"
-                "true,\"items\":[]}")
+      << "\"stagingCount\":" << staged.size() << ","
+      << "\"undoCount\":" << (inboundService_ ? inboundService_->undoCount() : 0)
+      << ","
+      << "\"stagingBatches\":" << JsonSerializer::toJsonArray(staged) << ","
+      << "\"undoActions\":" << JsonSerializer::toJsonArray(stagingTopFirst)
+      << ","
+      << "\"committedUndoCount\":" << undoStack_.size() << ","
+      << "\"committedActions\":"
+      << JsonSerializer::toJsonArray(committedTopFirst) << "}";
+  return jsonResponse(200, oss.str());
+}
+
+HttpResponse Routes::handleStageAddBatch(const HttpRequest &req) {
+  if (inboundService_ == nullptr) {
+    return errorResponse(500, "InboundService chua khoi tao");
+  }
+  int itemId = 0;
+  int reqBatchId = 0;
+  int expiryDate = 0;
+  int qty = 0;
+  std::string slot;
+
+  jsonGetInt(req.body, "batchid", reqBatchId);
+  if (!jsonGetInt(req.body, "itemid", itemId) ||
+      inventoryService_.findById(itemId) == nullptr) {
+    return errorResponse(
+        404, "Khong tim thay vat tu itemid=" + std::to_string(itemId));
+  }
+  if (!jsonGetString(req.body, "slot", slot) || slot.empty()) {
+    return errorResponse(400, "Vi tri ke (slot) khong duoc de trong");
+  }
+  if (hasCsvUnsafeChars(slot, true)) {
+    return errorResponse(
+        400, "Vi tri ke khong duoc chua ky tu dac biet (, : ;)");
+  }
+  if (!jsonGetInt(req.body, "expirydate", expiryDate) ||
+      !isValidDateYyyymmdd(expiryDate)) {
+    return errorResponse(400,
+                         "Han su dung phai theo dinh dang YYYYMMDD hop le");
+  }
+  if (!jsonGetInt(req.body, "initialcount", qty) || qty <= 0) {
+    return errorResponse(400, "So luong nhap phai > 0");
+  }
+
+  int batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
+  if (engine_.findBatch(batchId) != nullptr) {
+    return errorResponse(400, "Ma lo (batchid) da ton tai trong kho: " +
+                                  std::to_string(batchId));
+  }
+
+  Batch b{batchId, itemId, slot, expiryDate, qty, qty};
+  if (!inboundService_->stageAddBatch(b)) {
+    return errorResponse(
+        400, "Khong the them lo vao gio nhap (co the trung ma lo trong gio)");
+  }
+  if (batchId >= nextBatchId_) {
+    nextBatchId_ = batchId + 1;
+  }
+  stagingUndoMirror_.push_back(OrderAction{OrderActionType::add, b});
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"staged\":" << JsonSerializer::toJson(b) << ","
+      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
+      << "\"undoCount\":" << inboundService_->undoCount() << "}";
+  return jsonResponse(201, oss.str());
+}
+
+HttpResponse Routes::handleStageRemoveBatch(int batchId) {
+  if (inboundService_ == nullptr) {
+    return errorResponse(500, "InboundService chua khoi tao");
+  }
+  DynamicArray<Batch> staged = inboundService_->getStagingBatches();
+  Batch target;
+  bool found = false;
+  for (int i = 0; i < staged.size(); ++i) {
+    if (staged[i].batchid == batchId) {
+      target = staged[i];
+      found = true;
+      break;
+    }
+  }
+  if (!found || !inboundService_->stageRemoveBatch(batchId)) {
+    return errorResponse(404, "Khong tim thay lo #" + std::to_string(batchId) +
+                                  " trong gio nhap");
+  }
+  stagingUndoMirror_.push_back(OrderAction{OrderActionType::remove, target});
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"removed\":" << JsonSerializer::toJson(target) << ","
+      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
+      << "\"undoCount\":" << inboundService_->undoCount() << "}";
+  return jsonResponse(200, oss.str());
+}
+
+HttpResponse Routes::handleStageUndo() {
+  if (inboundService_ == nullptr || !inboundService_->canUndo()) {
+    return errorResponse(400, "Stack Undo cua gio nhap dang rong");
+  }
+  OrderAction undone;
+  if (!inboundService_->undo(&undone)) {
+    return errorResponse(400, "Khong the hoan tac thao tac trong gio nhap");
+  }
+  if (!stagingUndoMirror_.empty()) {
+    stagingUndoMirror_.pop_back();
+  }
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"undone\":" << JsonSerializer::toJson(undone) << ","
+      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
+      << "\"undoCount\":" << inboundService_->undoCount() << "}";
+  return jsonResponse(200, oss.str());
+}
+
+HttpResponse Routes::handleCommitInbound() {
+  if (inboundService_ == nullptr) {
+    return errorResponse(500, "InboundService chua khoi tao");
+  }
+  InboundCommitResult res = inboundService_->commitInbound(
+      [this](const Batch &b) {
+        return inventoryService_.findById(b.itemid) != nullptr &&
+               engine_.findBatch(b.batchid) == nullptr;
+      },
+      [this](const Batch &b) {
+        if (engine_.addBatch(b)) {
+          OrderAction act{OrderActionType::add, b};
+          undoStack_.push(act);
+          undoMirror_.push_back(act);
+        }
+      });
+
+  if (!res.success) {
+    return errorResponse(400, res.message);
+  }
+  stagingUndoMirror_.clear();
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"success\":true,"
+      << "\"committedCount\":" << res.committedCount << ","
+      << "\"committedBatches\":"
+      << JsonSerializer::toJsonArray(res.committedBatches) << ","
+      << "\"committedUndoCount\":" << undoStack_.size() << "}";
+  return jsonResponse(200, oss.str());
+}
+
+HttpResponse Routes::handleGetOrders() const {
+  DynamicArray<ApplyOrder> allProcessed;
+  engine_.doneOrders().foreach(
+      [&allProcessed](int, const ApplyOrder &o) { allProcessed.push_back(o); });
+  mergeSort(allProcessed.data(), allProcessed.size(),
+            [](const ApplyOrder &a, const ApplyOrder &b) {
+              return a.applyid < b.applyid;
+            });
+
+  std::ostringstream oss;
+  oss << "{"
+      << "\"pendingQueue\":" << JsonSerializer::toJson(engine_.pendingOrders())
       << ","
       << "\"processedOrders\":" << JsonSerializer::toJsonArray(allProcessed)
       << ","
-      << "\"outOrders\":"
-      << (dispatchService_
-              ? JsonSerializer::toJson(dispatchService_->getOutOrders())
-              : "[]")
+      << "\"outOrders\":" << JsonSerializer::toJsonArray(sessionOutOrders_)
       << "}";
   return jsonResponse(200, oss.str());
 }
 
 HttpResponse Routes::handleCreateOrder(const HttpRequest &req) {
-  if (dispatchService_ == nullptr) {
-    return errorResponse(500, "OrderDispatchService chua khoi tao");
-  }
-
   ApplyOrder order;
   int reqApplyId = 0;
   jsonGetInt(req.body, "applyid", reqApplyId);
@@ -937,7 +1068,7 @@ HttpResponse Routes::handleCreateOrder(const HttpRequest &req) {
 
   for (int i = 0; i < order.items.size(); ++i) {
     const ApplyOrderItem &line = order.items[i];
-    if (!itemTable_.contains(line.itemid)) {
+    if (inventoryService_.findById(line.itemid) == nullptr) {
       return errorResponse(404, "Khong tim thay vat tu itemid=" +
                                     std::to_string(line.itemid));
     }
@@ -946,27 +1077,29 @@ HttpResponse Routes::handleCreateOrder(const HttpRequest &req) {
     }
   }
 
-  if (dispatchService_->findPendingOrder(order.applyid) != nullptr) {
-    return errorResponse(400, "Ma don (applyid) da ton tai trong hang doi");
+  if (engine_.pendingOrders().contains(order.applyid) ||
+      engine_.doneOrders().contains(order.applyid)) {
+    return errorResponse(400, "Ma don (applyid) da ton tai trong he thong");
   }
 
-  if (!dispatchService_->submitOrder(order)) {
-    return errorResponse(400, "Khong the them don vao CancellableQueue");
+  if (!engine_.submitOrder(order)) {
+    return errorResponse(400, "Khong the them don vao WarehouseEngine");
   }
 
   if (order.applyid >= nextApplyId_) {
     nextApplyId_ = order.applyid + 1;
   }
 
+  order.status = ApplyOrderStatus::pending;
   std::ostringstream oss;
   oss << "{"
       << "\"order\":" << JsonSerializer::toJson(order) << ","
-      << "\"pendingCount\":" << dispatchService_->pendingCount() << "}";
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << "}";
   return jsonResponse(201, oss.str());
 }
 
 HttpResponse Routes::handleCancelOrder(int applyId) {
-  if (dispatchService_ == nullptr || !dispatchService_->cancelOrder(applyId)) {
+  if (!engine_.cancelOrder(applyId)) {
     return errorResponse(404, "Khong tim thay don cho duyet applyid=" +
                                   std::to_string(applyId));
   }
@@ -974,15 +1107,12 @@ HttpResponse Routes::handleCancelOrder(int applyId) {
   oss << "{"
       << "\"cancelled\":true,"
       << "\"applyid\":" << applyId << ","
-      << "\"pendingCount\":" << dispatchService_->pendingCount() << "}";
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << "}";
   return jsonResponse(200, oss.str());
 }
 
 HttpResponse Routes::handleDispatchOrder(const HttpRequest &req) {
-  if (dispatchService_ == nullptr) {
-    return errorResponse(500, "OrderDispatchService chua khoi tao");
-  }
-  if (dispatchService_->pendingCount() == 0) {
+  if (engine_.pendingOrderCount() == 0) {
     return errorResponse(400, "Hang doi cho duyet dang rong");
   }
 
@@ -992,51 +1122,29 @@ HttpResponse Routes::handleDispatchOrder(const HttpRequest &req) {
     return errorResponse(400, "Ngay xuat (outdate) phai co dang YYYYMMDD");
   }
 
-  auto canFulfill = [this](int itemId, int qty, int today) -> bool {
-    BatchMinHeap **hp = itemHeaps_.find(itemId);
-    if (hp == nullptr || *hp == nullptr)
-      return false;
-    return FefoDispatcher::availableQuantity(**hp, today) >= qty;
-  };
+  int headApplyId = engine_.pendingOrders().peek().applyid;
+  OutOrder outOrder;
+  bool ok = engine_.dispatchNextOrder(outDate, outOrder);
 
-  auto allocateItem = [this](int itemId, int qty,
-                             int today) -> DynamicArray<AllocatedBatch> {
-    DynamicArray<AllocatedBatch> result;
-    BatchMinHeap **hp = itemHeaps_.find(itemId);
-    if (hp == nullptr || *hp == nullptr)
-      return result;
+  const ApplyOrder *processed = engine_.doneOrders().find(headApplyId);
+  ApplyOrder applyResult = (processed != nullptr) ? *processed : ApplyOrder{};
+  std::string message = "OK";
 
-    FefoResult fefo = FefoDispatcher::dispatch(**hp, qty, today);
-    for (std::size_t i = 0; i < fefo.allocationCount; ++i) {
-      const FefoAllocation &a = fefo.allocations[i];
-      Batch **bpPtr = batchTable_.find(a.batchid);
-      if (bpPtr != nullptr && *bpPtr != nullptr) {
-        Batch *bp = *bpPtr;
-        expiryIndex_.updateAllowCount(bp->expirydate, bp->batchid,
-                                      bp->allowcount);
-        AllocatedBatch ab;
-        ab.batchid = bp->batchid;
-        ab.itemid = bp->itemid;
-        ab.slot = bp->slot;
-        ab.expirydate = bp->expirydate;
-        ab.allocatedcount = a.quantity;
-        result.push_back(ab);
-      }
-    }
-    syncBatchesForItem(itemId);
-    return result;
-  };
-
-  DispatchResult dr =
-      dispatchService_->dispatchNextOrder(outDate, canFulfill, allocateItem);
+  if (ok) {
+    outOrder.outid = nextSessionOutId_++;
+    sessionOutOrders_.push_back(outOrder);
+  } else {
+    message = "Khong du ton kho kha dung cho don #" +
+              std::to_string(headApplyId);
+  }
 
   std::ostringstream oss;
   oss << "{"
-      << "\"success\":" << JsonSerializer::toJson(dr.success) << ","
-      << "\"message\":" << JsonSerializer::quote(dr.message) << ","
-      << "\"applyOrder\":" << JsonSerializer::toJson(dr.applyOrder) << ","
-      << "\"outOrder\":" << JsonSerializer::toJson(dr.outOrder) << ","
-      << "\"pendingCount\":" << dispatchService_->pendingCount() << "}";
+      << "\"success\":" << JsonSerializer::toJson(ok) << ","
+      << "\"message\":" << JsonSerializer::quote(message) << ","
+      << "\"applyOrder\":" << JsonSerializer::toJson(applyResult) << ","
+      << "\"outOrder\":" << JsonSerializer::toJson(outOrder) << ","
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << "}";
   return jsonResponse(200, oss.str());
 }
 
@@ -1046,7 +1154,8 @@ HttpResponse Routes::handleAlerts(const HttpRequest &req) const {
   int onlyAvail = parseIntOrDefault(req.getQueryParam("onlyAvailable"), 1);
   int today = parseIntOrDefault(req.getQueryParam("today"), 20261215);
   int topK = parseIntOrDefault(req.getQueryParam("topK"), 10);
-  if (topK <= 0) topK = 10;
+  if (topK <= 0)
+    topK = 10;
 
   if (fromDate > toDate) {
     return errorResponse(
@@ -1055,7 +1164,8 @@ HttpResponse Routes::handleAlerts(const HttpRequest &req) const {
 
   DynamicArray<Item> all = collectAllItems();
   ExpiryAlertSummary summary = expiryAlertService_.buildSummary(
-      expiryIndex_, all, today, fromDate, toDate, topK, onlyAvail != 0);
+      engine_.expiryIndex(), all, today, fromDate, toDate, topK,
+      onlyAvail != 0);
 
   std::ostringstream oss;
   oss << "{"
@@ -1064,35 +1174,38 @@ HttpResponse Routes::handleAlerts(const HttpRequest &req) const {
       << "\"today\":" << today << ","
       << "\"topK\":" << topK << ","
       << "\"onlyAvailable\":" << JsonSerializer::toJson(onlyAvail != 0) << ","
-      << "\"expiredBatches\":" << JsonSerializer::toJsonArray(summary.expiredBatches) << ","
-      << "\"expiringBatches\":" << JsonSerializer::toJsonArray(summary.expiringBatches) << ","
-      << "\"lowStockItems\":" << JsonSerializer::toJsonArray(summary.lowStockItems) << "}";
+      << "\"expiredBatches\":"
+      << JsonSerializer::toJsonArray(summary.expiredBatches) << ","
+      << "\"expiringBatches\":"
+      << JsonSerializer::toJsonArray(summary.expiringBatches) << ","
+      << "\"lowStockItems\":"
+      << JsonSerializer::toJsonArray(summary.lowStockItems) << "}";
   return jsonResponse(200, oss.str());
 }
 
 HttpResponse Routes::handleViz(const HttpRequest &req) const {
-  int defaultItemId = (itemIds_.size() > 0) ? itemIds_[0] : 1001;
+  DynamicArray<Item> allItems = collectAllItems();
+  mergeSort(allItems.data(), allItems.size(),
+            [](const Item &a, const Item &b) { return a.itemid < b.itemid; });
+
+  int defaultItemId = (allItems.size() > 0) ? allItems[0].itemid : 1001;
   int selectedItemId =
       parseIntOrDefault(req.getQueryParam("itemid"), defaultItemId);
-  const Item *selItem = itemTable_.find(selectedItemId);
-  if (selItem == nullptr && itemIds_.size() > 0) {
-    selectedItemId = itemIds_[0];
-    selItem = itemTable_.find(selectedItemId);
+  const Item *selItem = inventoryService_.findById(selectedItemId);
+  if (selItem == nullptr && allItems.size() > 0) {
+    selectedItemId = allItems[0].itemid;
+    selItem = inventoryService_.findById(selectedItemId);
   }
 
   long long totalUnits = 0;
   int lowStockCount = 0;
-  for (int i = 0; i < itemIds_.size(); ++i) {
-    const Item *it = itemTable_.find(itemIds_[i]);
-    if (it != nullptr) {
-      totalUnits += it->totalcount;
-      if (it->isLowStock())
-        ++lowStockCount;
-    }
+  for (int i = 0; i < allItems.size(); ++i) {
+    totalUnits += allItems[i].totalcount;
+    if (allItems[i].isLowStock())
+      ++lowStockCount;
   }
 
-  BatchMinHeap *const *hpPtr = itemHeaps_.find(selectedItemId);
-  const BatchMinHeap *heap = (hpPtr != nullptr) ? *hpPtr : nullptr;
+  const BatchMinHeap *heap = engine_.findFefoHeap(selectedItemId);
 
   DynamicArray<OrderAction> topFirst;
   for (int i = undoMirror_.size() - 1; i >= 0; --i) {
@@ -1102,24 +1215,21 @@ HttpResponse Routes::handleViz(const HttpRequest &req) const {
   std::ostringstream oss;
   oss << "{"
       << "\"summary\":{"
-      << "\"itemCount\":" << itemTable_.size() << ","
-      << "\"batchCount\":" << batches_.size() << ","
+      << "\"itemCount\":" << engine_.itemCount() << ","
+      << "\"batchCount\":" << engine_.batchCount() << ","
       << "\"totalUnits\":" << totalUnits << ","
       << "\"lowStockCount\":" << lowStockCount << ","
-      << "\"pendingCount\":"
-      << (dispatchService_ ? dispatchService_->pendingCount() : 0) << ","
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << ","
       << "\"undoCount\":" << undoStack_.size() << ","
       << "\"stagingCount\":"
       << (inboundService_ ? inboundService_->stagingCount() : 0) << ","
       << "\"stagingUndoCount\":"
       << (inboundService_ ? inboundService_->undoCount() : 0) << ","
-      << "\"outOrderCount\":"
-      << (dispatchService_ ? dispatchService_->getOutOrders().size() : 0)
-      << "},"
+      << "\"outOrderCount\":" << sessionOutOrders_.size() << "},"
       << "\"hashTable\":{"
-      << "\"size\":" << itemTable_.size() << ","
-      << "\"bucketCount\":" << itemTable_.bucketcount() << ","
-      << "\"loadFactor\":" << JsonSerializer::toJson(itemTable_.loadfactor())
+      << "\"size\":" << engine_.items().size() << ","
+      << "\"bucketCount\":" << engine_.items().bucketcount() << ","
+      << "\"loadFactor\":" << JsonSerializer::toJson(engine_.items().loadfactor())
       << "},"
       << "\"minHeap\":{"
       << "\"itemid\":" << selectedItemId << ","
@@ -1157,19 +1267,15 @@ HttpResponse Routes::handleViz(const HttpRequest &req) const {
 
   oss << "]},"
       << "\"cancellableQueue\":"
-      << (dispatchService_
-              ? JsonSerializer::toJson(dispatchService_->getPendingQueue())
-              : "{\"size\":0,\"listSize\":0,\"mapSize\":0,\"isConsistent\":"
-                "true,\"items\":[]}")
-      << ","
+      << JsonSerializer::toJson(engine_.pendingOrders()) << ","
       << "\"undoStack\":{"
       << "\"size\":" << undoStack_.size() << ","
       << "\"actions\":" << JsonSerializer::toJsonArray(topFirst) << "},"
       << "\"expiryIndex\":{"
-      << "\"size\":" << expiryIndex_.size() << "},"
+      << "\"size\":" << engine_.expiryIndex().size() << "},"
       << "\"trie\":{"
-      << "\"size\":" << nameTrie_.size() << ","
-      << "\"nodeCount\":" << nameTrie_.nodeCount() << "}"
+      << "\"size\":" << engine_.nameTrie().size() << ","
+      << "\"nodeCount\":" << engine_.nameTrie().nodeCount() << "}"
       << "}";
   return jsonResponse(200, oss.str());
 }
@@ -1211,8 +1317,8 @@ HttpResponse Routes::handleSave() {
   oss << "{"
       << "\"saved\":true,"
       << "\"dataDir\":" << JsonSerializer::quote(dataDir_) << ","
-      << "\"itemCount\":" << itemTable_.size() << ","
-      << "\"batchCount\":" << batches_.size() << "}";
+      << "\"itemCount\":" << engine_.itemCount() << ","
+      << "\"batchCount\":" << engine_.batchCount() << "}";
   return jsonResponse(200, oss.str());
 }
 
@@ -1221,217 +1327,9 @@ HttpResponse Routes::handleReset() {
   std::ostringstream oss;
   oss << "{"
       << "\"reset\":true,"
-      << "\"itemCount\":" << itemTable_.size() << ","
-      << "\"batchCount\":" << batches_.size() << ","
-      << "\"pendingCount\":"
-      << (dispatchService_ ? dispatchService_->pendingCount() : 0) << "}";
-  return jsonResponse(200, oss.str());
-}
-
-HttpResponse Routes::handleUpdateItem(int itemId, const HttpRequest &req) {
-  Item *cur = itemTable_.find(itemId);
-  if (cur == nullptr) {
-    return errorResponse(404, "Khong tim thay vat tu itemid=" + std::to_string(itemId));
-  }
-
-  std::string newName = cur->itemname;
-  std::string newCat = cur->category;
-  std::string newUnit = cur->unit;
-  long long newPrice = cur->price;
-  int newThresh = cur->remindthreshold;
-
-  jsonGetString(req.body, "itemname", newName);
-  jsonGetString(req.body, "category", newCat);
-  jsonGetString(req.body, "unit", newUnit);
-  jsonGetLongLong(req.body, "price", newPrice);
-  jsonGetInt(req.body, "remindthreshold", newThresh);
-
-  if (newName.empty()) {
-    return errorResponse(400, "Ten vat tu (itemname) khong duoc de trong");
-  }
-  if (hasCsvUnsafeChars(newName) || hasCsvUnsafeChars(newCat) || hasCsvUnsafeChars(newUnit)) {
-    return errorResponse(400, "Du lieu chuoi khong duoc chua dau phay hoac xuong dong");
-  }
-  if (newPrice < 0 || newThresh < 0) {
-    return errorResponse(400, "Gia va nguong canh bao phai >= 0");
-  }
-
-  if (cur->itemname != newName) {
-    nameTrie_.remove(cur->itemname, cur->itemid);
-    nameTrie_.insert(newName, cur->itemid);
-  }
-  cur->itemname = newName;
-  cur->category = newCat.empty() ? "Vat tu" : newCat;
-  cur->unit = newUnit.empty() ? "Hop" : newUnit;
-  cur->price = newPrice;
-  cur->remindthreshold = newThresh;
-
-  return jsonResponse(200, "{\"item\":" + JsonSerializer::toJson(*cur) + "}");
-}
-
-HttpResponse Routes::handleGetInboundCart() const {
-  DynamicArray<Batch> staged =
-      inboundService_ ? inboundService_->getStagingBatches() : DynamicArray<Batch>();
-  DynamicArray<OrderAction> stagingTopFirst;
-  for (int i = stagingUndoMirror_.size() - 1; i >= 0; --i) {
-    stagingTopFirst.push_back(stagingUndoMirror_[i]);
-  }
-  DynamicArray<OrderAction> committedTopFirst;
-  for (int i = undoMirror_.size() - 1; i >= 0; --i) {
-    committedTopFirst.push_back(undoMirror_[i]);
-  }
-
-  std::ostringstream oss;
-  oss << "{"
-      << "\"stagingCount\":" << staged.size() << ","
-      << "\"undoCount\":" << (inboundService_ ? inboundService_->undoCount() : 0) << ","
-      << "\"stagingBatches\":" << JsonSerializer::toJsonArray(staged) << ","
-      << "\"undoActions\":" << JsonSerializer::toJsonArray(stagingTopFirst) << ","
-      << "\"committedUndoCount\":" << undoStack_.size() << ","
-      << "\"committedActions\":" << JsonSerializer::toJsonArray(committedTopFirst)
-      << "}";
-  return jsonResponse(200, oss.str());
-}
-
-HttpResponse Routes::handleStageAddBatch(const HttpRequest &req) {
-  if (inboundService_ == nullptr) {
-    return errorResponse(500, "InboundService chua khoi tao");
-  }
-  int itemId = 0;
-  int reqBatchId = 0;
-  int expiryDate = 0;
-  int qty = 0;
-  std::string slot;
-
-  jsonGetInt(req.body, "batchid", reqBatchId);
-  if (!jsonGetInt(req.body, "itemid", itemId) || !itemTable_.contains(itemId)) {
-    return errorResponse(404, "Khong tim thay vat tu itemid=" + std::to_string(itemId));
-  }
-  if (!jsonGetString(req.body, "slot", slot) || slot.empty()) {
-    return errorResponse(400, "Vi tri ke (slot) khong duoc de trong");
-  }
-  if (hasCsvUnsafeChars(slot, true)) {
-    return errorResponse(400, "Vi tri ke khong duoc chua ky tu dac biet (, : ;)");
-  }
-  if (!jsonGetInt(req.body, "expirydate", expiryDate) || !isValidDateYyyymmdd(expiryDate)) {
-    return errorResponse(400, "Han su dung phai theo dinh dang YYYYMMDD hop le");
-  }
-  if (!jsonGetInt(req.body, "initialcount", qty) || qty <= 0) {
-    return errorResponse(400, "So luong nhap phai > 0");
-  }
-
-  int batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
-  if (batchTable_.contains(batchId)) {
-    return errorResponse(400, "Ma lo (batchid) da ton tai trong kho: " + std::to_string(batchId));
-  }
-
-  Batch b{batchId, itemId, slot, expiryDate, qty, qty};
-  if (!inboundService_->stageAddBatch(b)) {
-    return errorResponse(400, "Khong the them lo vao gio nhap (co the trung ma lo trong gio)");
-  }
-  if (batchId >= nextBatchId_) {
-    nextBatchId_ = batchId + 1;
-  }
-  stagingUndoMirror_.push_back(OrderAction{OrderActionType::add, b});
-
-  std::ostringstream oss;
-  oss << "{"
-      << "\"staged\":" << JsonSerializer::toJson(b) << ","
-      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
-      << "\"undoCount\":" << inboundService_->undoCount() << "}";
-  return jsonResponse(201, oss.str());
-}
-
-HttpResponse Routes::handleStageRemoveBatch(int batchId) {
-  if (inboundService_ == nullptr) {
-    return errorResponse(500, "InboundService chua khoi tao");
-  }
-  DynamicArray<Batch> staged = inboundService_->getStagingBatches();
-  Batch target;
-  bool found = false;
-  for (int i = 0; i < staged.size(); ++i) {
-    if (staged[i].batchid == batchId) {
-      target = staged[i];
-      found = true;
-      break;
-    }
-  }
-  if (!found || !inboundService_->stageRemoveBatch(batchId)) {
-    return errorResponse(404, "Khong tim thay lo #" + std::to_string(batchId) + " trong gio nhap");
-  }
-  stagingUndoMirror_.push_back(OrderAction{OrderActionType::remove, target});
-
-  std::ostringstream oss;
-  oss << "{"
-      << "\"removed\":" << JsonSerializer::toJson(target) << ","
-      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
-      << "\"undoCount\":" << inboundService_->undoCount() << "}";
-  return jsonResponse(200, oss.str());
-}
-
-HttpResponse Routes::handleStageUndo() {
-  if (inboundService_ == nullptr || !inboundService_->canUndo()) {
-    return errorResponse(400, "Stack Undo cua gio nhap dang rong");
-  }
-  OrderAction undone;
-  if (!inboundService_->undo(&undone)) {
-    return errorResponse(400, "Khong the hoan tac thao tac trong gio nhap");
-  }
-  if (!stagingUndoMirror_.empty()) {
-    stagingUndoMirror_.pop_back();
-  }
-
-  std::ostringstream oss;
-  oss << "{"
-      << "\"undone\":" << JsonSerializer::toJson(undone) << ","
-      << "\"stagingCount\":" << inboundService_->stagingCount() << ","
-      << "\"undoCount\":" << inboundService_->undoCount() << "}";
-  return jsonResponse(200, oss.str());
-}
-
-HttpResponse Routes::handleCommitInbound() {
-  if (inboundService_ == nullptr) {
-    return errorResponse(500, "InboundService chua khoi tao");
-  }
-  InboundCommitResult res = inboundService_->commitInbound(
-      [this](const Batch &b) {
-        return itemTable_.contains(b.itemid) && !batchTable_.contains(b.batchid);
-      },
-      [this](const Batch &b) {
-        Batch *bp = new Batch(b);
-        batches_.push_back(bp);
-        batchTable_.insert(bp->batchid, bp);
-        expiryIndex_.insert(*bp);
-
-        BatchMinHeap **hp = itemHeaps_.find(bp->itemid);
-        if (hp == nullptr || *hp == nullptr) {
-          BatchMinHeap *newHeap = new BatchMinHeap();
-          itemHeaps_.insert(bp->itemid, newHeap);
-          newHeap->push(bp);
-        } else {
-          (*hp)->push(bp);
-        }
-
-        Item *owner = itemTable_.find(bp->itemid);
-        if (owner != nullptr) {
-          owner->totalcount += bp->allowcount;
-        }
-        OrderAction act{OrderActionType::add, *bp};
-        undoStack_.push(act);
-        undoMirror_.push_back(act);
-      });
-
-  if (!res.success) {
-    return errorResponse(400, res.message);
-  }
-  stagingUndoMirror_.clear();
-
-  std::ostringstream oss;
-  oss << "{"
-      << "\"success\":true,"
-      << "\"committedCount\":" << res.committedCount << ","
-      << "\"committedBatches\":" << JsonSerializer::toJsonArray(res.committedBatches) << ","
-      << "\"committedUndoCount\":" << undoStack_.size() << "}";
+      << "\"itemCount\":" << engine_.itemCount() << ","
+      << "\"batchCount\":" << engine_.batchCount() << ","
+      << "\"pendingCount\":" << engine_.pendingOrderCount() << "}";
   return jsonResponse(200, oss.str());
 }
 
@@ -1440,12 +1338,17 @@ HttpResponse Routes::handleSelfTest() const {
   std::string d0;
   try {
     DynamicArray<int> arr;
-    for (int i = 1; i <= 9; ++i) arr.push_back(i * 10);
+    for (int i = 1; i <= 9; ++i)
+      arr.push_back(i * 10);
     DynamicArray<int> copyArr = arr;
     copyArr[0] = 999;
     DynamicArray<int> initArr = {1, 2, 3};
     bool caught = false;
-    try { (void)arr[9]; } catch (const std::out_of_range &) { caught = true; }
+    try {
+      (void)arr[9];
+    } catch (const std::out_of_range &) {
+      caught = true;
+    }
     t0 = (arr.size() == 9 && arr.capacity() == 16 && arr[0] == 10 &&
           copyArr[0] == 999 && initArr.size() == 3 && caught);
     d0 = "Doubling 4->8->16, deep copy, initializer_list, out_of_range";
@@ -1496,19 +1399,30 @@ HttpResponse Routes::handleSelfTest() const {
 
   bool t3 = true;
   int heapChecked = 0;
-  for (int i = 0; i < itemIds_.size(); ++i) {
-    BatchMinHeap *const *hp = itemHeaps_.find(itemIds_[i]);
-    if (hp != nullptr && *hp != nullptr) {
+  DynamicArray<Item> allItems = collectAllItems();
+  DynamicArray<Batch> allBatches = collectAllBatches();
+  for (int i = 0; i < allItems.size(); ++i) {
+    const BatchMinHeap *hp = engine_.findFefoHeap(allItems[i].itemid);
+    if (hp != nullptr) {
       ++heapChecked;
-      if (!(*hp)->isValidHeap()) t3 = false;
+      if (!hp->isValidHeap())
+        t3 = false;
     }
+    int sumAllow = 0;
+    for (int j = 0; j < allBatches.size(); ++j) {
+      if (allBatches[j].itemid == allItems[i].itemid) {
+        sumAllow += allBatches[j].allowcount;
+      }
+    }
+    if (sumAllow != allItems[i].totalcount)
+      t3 = false;
   }
-  bool cqOk = (dispatchService_ == nullptr) ||
-              dispatchService_->getPendingQueue().isConsistent();
-  bool trieOk = (nameTrie_.size() == static_cast<std::size_t>(itemTable_.size()));
+  bool cqOk = engine_.pendingOrders().isConsistent();
+  bool trieOk =
+      (engine_.nameTrie().size() == static_cast<std::size_t>(engine_.itemCount()));
   t3 = t3 && cqOk && trieOk;
-  std::string d3 = "Checked " + std::to_string(heapChecked) +
-                   " MinHeaps, CancellableQueue consistent, Trie synced";
+  std::string d3 = "WarehouseEngine: " + std::to_string(heapChecked) +
+                   " MinHeaps, Queue O(1), Trie & tong ton khop 100%";
 
   int passed = (t0 ? 1 : 0) + (t1 ? 1 : 0) + (t2 ? 1 : 0) + (t3 ? 1 : 0);
   std::ostringstream oss;
@@ -1517,14 +1431,18 @@ HttpResponse Routes::handleSelfTest() const {
       << "\"passedCount\":" << passed << ","
       << "\"totalCount\":4,"
       << "\"tests\":["
-      << "{\"name\":\"Test 0: DynamicArray\",\"passed\":" << JsonSerializer::toJson(t0)
+      << "{\"name\":\"Test 0: DynamicArray\",\"passed\":"
+      << JsonSerializer::toJson(t0)
       << ",\"detail\":" << JsonSerializer::quote(d0) << "},"
-      << "{\"name\":\"Test 1: CsvStorage Round-Trip\",\"passed\":" << JsonSerializer::toJson(t1)
+      << "{\"name\":\"Test 1: CsvStorage Round-Trip\",\"passed\":"
+      << JsonSerializer::toJson(t1)
       << ",\"detail\":" << JsonSerializer::quote(d1) << "},"
-      << "{\"name\":\"Test 2: BinarySearch\",\"passed\":" << JsonSerializer::toJson(t2)
+      << "{\"name\":\"Test 2: BinarySearch\",\"passed\":"
+      << JsonSerializer::toJson(t2)
       << ",\"detail\":" << JsonSerializer::quote(d2) << "},"
-      << "{\"name\":\"Test 3: Live DSA Invariants (Heap/Queue/Trie)\",\"passed\":"
-      << JsonSerializer::toJson(t3) << ",\"detail\":" << JsonSerializer::quote(d3) << "}"
+      << "{\"name\":\"Test 3: WarehouseEngine Invariants (Heap/Queue/Trie)\",\"passed\":"
+      << JsonSerializer::toJson(t3)
+      << ",\"detail\":" << JsonSerializer::quote(d3) << "}"
       << "]}";
   return jsonResponse(200, oss.str());
 }
