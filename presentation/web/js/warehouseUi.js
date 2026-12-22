@@ -32,6 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
     activeTab: 'overview',
     items: [],
     itemMap: {},
+    itemsReqSeq: 0,
     sort: 'id',
     prefixQuery: '',
     stockFilter: 'all',
@@ -377,10 +378,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  async function refreshItems() {
+  async function refreshItems(syncFull = false) {
+    const reqSeq = ++state.itemsReqSeq;
     const q = state.prefixQuery.trim();
     if (!q) {
       const res = await ApiClient.getItems(state.sort);
+      if (reqSeq !== state.itemsReqSeq) return;
       if (!res.ok) {
         showToast(res.error, 'error');
         return;
@@ -392,12 +395,22 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('nav-badge-items').textContent = fmtNum(state.items.length);
       renderFilteredInventory();
     } else {
-      const res = await ApiClient.prefixItems(q);
-      if (!res.ok) {
-        showToast(res.error, 'error');
+      const [fullRes, searchRes] = await Promise.all([
+        syncFull ? ApiClient.getItems(state.sort) : Promise.resolve(null),
+        ApiClient.prefixItems(q),
+      ]);
+      if (reqSeq !== state.itemsReqSeq) return;
+      if (fullRes && fullRes.ok) {
+        state.items = fullRes.data.items || [];
+        syncItemSelects(state.items);
+        renderCategoryChips();
+        document.getElementById('nav-badge-items').textContent = fmtNum(state.items.length);
+      }
+      if (!searchRes.ok) {
+        showToast(searchRes.error, 'error');
         return;
       }
-      state.searchedItems = res.data.items || [];
+      state.searchedItems = searchRes.data.items || [];
       renderFilteredInventory();
     }
   }
@@ -1277,7 +1290,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function refreshAll() {
-    await refreshItems();
+    await refreshItems(true);
     await Promise.all([refreshInboundCart(), refreshOrders(), refreshAlerts()]);
     await refreshViz();
   }
@@ -1285,7 +1298,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---------- Form & Action Event Listeners ----------
   document.getElementById('sort-select').addEventListener('change', (e) => {
     state.sort = e.target.value;
-    refreshItems();
+    refreshItems(true);
   });
 
   document.getElementById('prefix-input').addEventListener('input', (e) => {
