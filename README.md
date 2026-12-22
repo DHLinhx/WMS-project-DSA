@@ -127,7 +127,7 @@ Kết quả được xuất ra `build/benchmark_results.csv` (hiển thị trự
 | **D1** | Bài đọc-hiểu đề bài cá nhân của từng thành viên (≤ 1 trang) | [docs/D1/](docs/D1/) |
 | **D2** | Tài liệu Yêu cầu & Bài toán (lĩnh vực, MC1/MC2, 3 yêu cầu tự chọn, xung đột) | [docs/D2/](docs/D2/) |
 | **D3** | Báo cáo Thiết kế & Biện minh lựa chọn (7 tiêu chí, Q1–Q4, Mục 5.4, sơ đồ 3 tầng) | [docs/D3/](docs/D3/) |
-| **D4** | Mã nguồn 3 tầng & lịch sử commit từng thành viên | Mã nguồn repo (`core/`, `persistence/`, `presentation/`, `Main.cpp`) |
+| **D4** | Mã nguồn 3 tầng & lịch sử commit từng thành viên | Mã nguồn repo (`core/`, `persistence/`, `presentation/`, `main.cpp`) |
 | **D5** | Bộ test tự động, Nhật ký Debug thực tế & Báo cáo Benchmark 10k vs 100k | [tests/](tests/) & [docs/D5/](docs/D5/) |
 | **D6** | Peer Technical Review chéo giữa các thành viên (≤ 0.5 trang/người) | [docs/D6/](docs/D6/) |
 | **D7** | Nhật ký sử dụng AI, AI-Audit & Bài phản tư cá nhân | [docs/D7/](docs/D7/) |
