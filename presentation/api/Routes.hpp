@@ -42,21 +42,19 @@ private:
   ExpiryAlertService expiryAlertService_;
   InboundService *inboundService_;
 
-  // Lich su Undo & phieu xuat phien lam viec cho Web
+  // Lich su Undo phien lam viec cho Web
   Stack<OrderAction> undoStack_;
   DynamicArray<OrderAction> undoMirror_;
   DynamicArray<OrderAction> stagingUndoMirror_;
-  DynamicArray<OutOrder> sessionOutOrders_;
 
   int nextItemId_;
   int nextBatchId_;
   int nextApplyId_;
-  int nextSessionOutId_;
 
   void clearState();
-  void rebuildEngineWithoutBatch(int targetBatchId);
   DynamicArray<Item> collectAllItems() const;
   DynamicArray<Batch> collectAllBatches() const;
+  DynamicArray<OutOrder> collectAllOutOrders() const;
   HttpResponse jsonResponse(int status, const std::string &body) const;
   HttpResponse errorResponse(int status, const std::string &msg) const;
 

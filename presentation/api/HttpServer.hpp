@@ -10,6 +10,8 @@ struct HttpRequest {
   std::string method;
   std::string path;
   std::string queryString;
+  std::string contentType;
+  std::string origin;
   std::string body;
 
   std::string getQueryParam(const std::string &key) const;

@@ -1,9 +1,37 @@
 #include "CsvStorage.hpp"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 using namespace std;
+
+static bool atomicReplaceFile(const string &tmpPath, const string &dstPath) {
+  filesystem::path tmpFs(tmpPath);
+  filesystem::path dstFs(dstPath);
+#ifdef _WIN32
+  if (MoveFileExW(tmpFs.c_str(), dstFs.c_str(), MOVEFILE_REPLACE_EXISTING) != 0) {
+    return true;
+  }
+  return false;
+#else
+  error_code ec;
+  filesystem::rename(tmpFs, dstFs, ec);
+  return !ec;
+#endif
+}
+
+static void removeTempQuietly(const string &path) {
+  error_code ec;
+  filesystem::remove(filesystem::path(path), ec);
+}
 
 // Xoa ky tu '\r' o cuoi dong (xu ly file xuong dong kieu Windows CRLF)
 static void stripCR(string &line) {
@@ -194,53 +222,103 @@ WarehouseData CsvStorage::loadAll(const string &dataDir) {
   return data;
 }
 
-void CsvStorage::saveAll(const string &dataDir, const WarehouseData &data) {
-  // 1. Ghi items.csv (dung tham chieu const & tranh sao chep object)
-  ofstream fItems(dataDir + "/items.csv");
-  if (!fItems.is_open()) {
-    cerr << "[CsvStorage] Khong ghi duoc file: " << dataDir << "/items.csv\n";
-  } else {
-    fItems << "itemid,itemname,category,unit,price,totalcount,remindthreshold\n";
-    for (int i = 0; i < data.items.size(); i++) {
-      const Item &it = data.items[i];
-      fItems << it.itemid << ',' << escapeCsv(it.itemname) << ','
-             << escapeCsv(it.category) << ',' << escapeCsv(it.unit) << ','
-             << it.price << ',' << it.totalcount << ',' << it.remindthreshold
-             << '\n';
-    }
-  }
+bool CsvStorage::saveAll(const string &dataDir, const WarehouseData &data) {
+  const string itemsDst = dataDir + "/items.csv";
+  const string batchesDst = dataDir + "/batches.csv";
+  const string ordersDst = dataDir + "/orders.csv";
 
-  // 2. Ghi batches.csv
-  ofstream fBatches(dataDir + "/batches.csv");
-  if (!fBatches.is_open()) {
-    cerr << "[CsvStorage] Khong ghi duoc file: " << dataDir << "/batches.csv\n";
-  } else {
-    fBatches << "batchid,itemid,slot,expirydate,initialcount,allowcount\n";
-    for (int i = 0; i < data.batches.size(); i++) {
-      const Batch &b = data.batches[i];
-      fBatches << b.batchid << ',' << b.itemid << ',' << escapeCsv(b.slot)
-               << ',' << b.expirydate << ',' << b.initialcount << ','
-               << b.allowcount << '\n';
-    }
-  }
+  const string itemsTmp = itemsDst + ".tmp";
+  const string batchesTmp = batchesDst + ".tmp";
+  const string ordersTmp = ordersDst + ".tmp";
 
-  // 3. Ghi orders.csv
-  ofstream fOrders(dataDir + "/orders.csv");
-  if (!fOrders.is_open()) {
-    cerr << "[CsvStorage] Khong ghi duoc file: " << dataDir << "/orders.csv\n";
-  } else {
-    fOrders << "applyid,requesterid,status,createdat,items\n";
-    for (int i = 0; i < data.applyOrders.size(); i++) {
-      const ApplyOrder &o = data.applyOrders[i];
-      fOrders << o.applyid << ',' << escapeCsv(o.requesterid) << ','
-              << statusToString(o.status) << ',' << escapeCsv(o.createdat)
-              << ',';
+  // 1. Ghi ra 3 file tam (.tmp) truoc khi thay the file chinh
+  bool ok = true;
 
-      for (int j = 0; j < (int)o.items.size(); j++) {
-        if (j > 0) fOrders << ';';
-        fOrders << o.items[j].itemid << ':' << o.items[j].requestedcount;
+  {
+    ofstream fItems(itemsTmp);
+    if (!fItems.is_open()) {
+      cerr << "[CsvStorage] Khong ghi duoc file: " << itemsTmp << "\n";
+      ok = false;
+    } else {
+      fItems << "itemid,itemname,category,unit,price,totalcount,remindthreshold\n";
+      for (int i = 0; i < data.items.size(); i++) {
+        const Item &it = data.items[i];
+        fItems << it.itemid << ',' << escapeCsv(it.itemname) << ','
+               << escapeCsv(it.category) << ',' << escapeCsv(it.unit) << ','
+               << it.price << ',' << it.totalcount << ',' << it.remindthreshold
+               << '\n';
       }
-      fOrders << '\n';
+      fItems.flush();
+      if (!fItems.good()) {
+        ok = false;
+      }
     }
   }
+
+  if (ok) {
+    ofstream fBatches(batchesTmp);
+    if (!fBatches.is_open()) {
+      cerr << "[CsvStorage] Khong ghi duoc file: " << batchesTmp << "\n";
+      ok = false;
+    } else {
+      fBatches << "batchid,itemid,slot,expirydate,initialcount,allowcount\n";
+      for (int i = 0; i < data.batches.size(); i++) {
+        const Batch &b = data.batches[i];
+        fBatches << b.batchid << ',' << b.itemid << ',' << escapeCsv(b.slot)
+                 << ',' << b.expirydate << ',' << b.initialcount << ','
+                 << b.allowcount << '\n';
+      }
+      fBatches.flush();
+      if (!fBatches.good()) {
+        ok = false;
+      }
+    }
+  }
+
+  if (ok) {
+    ofstream fOrders(ordersTmp);
+    if (!fOrders.is_open()) {
+      cerr << "[CsvStorage] Khong ghi duoc file: " << ordersTmp << "\n";
+      ok = false;
+    } else {
+      fOrders << "applyid,requesterid,status,createdat,items\n";
+      for (int i = 0; i < data.applyOrders.size(); i++) {
+        const ApplyOrder &o = data.applyOrders[i];
+        fOrders << o.applyid << ',' << escapeCsv(o.requesterid) << ','
+                << statusToString(o.status) << ',' << escapeCsv(o.createdat)
+                << ',';
+
+        for (int j = 0; j < (int)o.items.size(); j++) {
+          if (j > 0) fOrders << ';';
+          fOrders << o.items[j].itemid << ':' << o.items[j].requestedcount;
+        }
+        fOrders << '\n';
+      }
+      fOrders.flush();
+      if (!fOrders.good()) {
+        ok = false;
+      }
+    }
+  }
+
+  if (!ok) {
+    removeTempQuietly(itemsTmp);
+    removeTempQuietly(batchesTmp);
+    removeTempQuietly(ordersTmp);
+    return false;
+  }
+
+  // 2. Doi ten nguyen tu tu .tmp sang file chinh
+  bool renamed = atomicReplaceFile(itemsTmp, itemsDst) &&
+                 atomicReplaceFile(batchesTmp, batchesDst) &&
+                 atomicReplaceFile(ordersTmp, ordersDst);
+  if (!renamed) {
+    cerr << "[CsvStorage] Loi khi thay the file CSV chinh tai: " << dataDir << "\n";
+    removeTempQuietly(itemsTmp);
+    removeTempQuietly(batchesTmp);
+    removeTempQuietly(ordersTmp);
+    return false;
+  }
+
+  return true;
 }

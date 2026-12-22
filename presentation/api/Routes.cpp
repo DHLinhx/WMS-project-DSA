@@ -3,6 +3,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 #include "../../benchmark/BenchmarkRunner.hpp"
@@ -37,9 +38,18 @@ bool hasCsvUnsafeChars(const std::string &s,
 bool isValidDateYyyymmdd(int d) {
   if (d < 20000101 || d > 20991231)
     return false;
+  int year = d / 10000;
   int month = (d / 100) % 100;
   int day = d % 100;
-  return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  if (month < 1 || month > 12)
+    return false;
+  static const int kDaysInMonth[12] = {31, 28, 31, 30, 31, 30,
+                                       31, 31, 30, 31, 30, 31};
+  int maxDay = kDaysInMonth[month - 1];
+  bool isLeap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+  if (month == 2 && isLeap)
+    maxDay = 29;
+  return day >= 1 && day <= maxDay;
 }
 
 std::size_t findJsonKeyValuePos(const std::string &json,
@@ -162,8 +172,16 @@ bool jsonGetInt(const std::string &json, const std::string &key, int &out) {
   long long v = 0;
   if (!jsonGetLongLong(json, key, v))
     return false;
+  if (v < std::numeric_limits<int>::min() ||
+      v > std::numeric_limits<int>::max()) {
+    return false;
+  }
   out = static_cast<int>(v);
   return true;
+}
+
+bool jsonHasKey(const std::string &json, const std::string &key) {
+  return findJsonKeyValuePos(json, key) != std::string::npos;
 }
 
 void jsonParseOrderItems(const std::string &json, ApplyOrder &order) {
@@ -288,7 +306,7 @@ serializeBenchmarkRows(const DynamicArray<BenchmarkRowInternal> &rows) {
 Routes::Routes(const std::string &dataDir, const std::string &benchmarkCsvPath)
     : dataDir_(dataDir), benchmarkCsvPath_(benchmarkCsvPath),
       inventoryService_(engine_), inboundService_(nullptr), nextItemId_(1001),
-      nextBatchId_(2001), nextApplyId_(3001), nextSessionOutId_(1) {}
+      nextBatchId_(2001), nextApplyId_(3001) {}
 
 Routes::~Routes() { clearState(); }
 
@@ -297,7 +315,6 @@ void Routes::clearState() {
   undoStack_.clear();
   undoMirror_.clear();
   stagingUndoMirror_.clear();
-  sessionOutOrders_.clear();
 
   delete inboundService_;
   inboundService_ = nullptr;
@@ -337,7 +354,6 @@ void Routes::load() {
   nextItemId_ = maxItem + 1;
   nextBatchId_ = maxBatch + 1;
   nextApplyId_ = maxApply + 1;
-  nextSessionOutId_ = 1;
 }
 
 bool Routes::save() {
@@ -372,40 +388,7 @@ bool Routes::save() {
     out.applyOrders.push_back(allOrders[i]);
   }
 
-  storage_.saveAll(dataDir_, out);
-  return true;
-}
-
-void Routes::rebuildEngineWithoutBatch(int targetBatchId) {
-  DynamicArray<Item> items = collectAllItems();
-  DynamicArray<Batch> batches = collectAllBatches();
-  DynamicArray<ApplyOrder> pending;
-  engine_.pendingOrders().forEach(
-      [&pending](const CancellableQueue<int, ApplyOrder>::Entry &entry) {
-        pending.push_back(entry.value);
-      });
-  DynamicArray<ApplyOrder> done;
-  engine_.doneOrders().foreach(
-      [&done](int, const ApplyOrder &o) { done.push_back(o); });
-
-  engine_.clear();
-
-  for (int i = 0; i < items.size(); ++i) {
-    Item it = items[i];
-    it.totalcount = 0;
-    inventoryService_.addItem(it);
-  }
-  for (int i = 0; i < batches.size(); ++i) {
-    if (batches[i].batchid == targetBatchId)
-      continue;
-    engine_.addBatch(batches[i]);
-  }
-  for (int i = 0; i < pending.size(); ++i) {
-    engine_.submitOrder(pending[i]);
-  }
-  for (int i = 0; i < done.size(); ++i) {
-    engine_.loadHistoricalOrder(done[i]);
-  }
+  return storage_.saveAll(dataDir_, out);
 }
 
 DynamicArray<Item> Routes::collectAllItems() const {
@@ -417,6 +400,16 @@ DynamicArray<Item> Routes::collectAllItems() const {
 DynamicArray<Batch> Routes::collectAllBatches() const {
   DynamicArray<Batch> res(engine_.batchCount() > 0 ? engine_.batchCount() : 4);
   engine_.batches().foreach([&res](int, const Batch &b) { res.push_back(b); });
+  return res;
+}
+
+DynamicArray<OutOrder> Routes::collectAllOutOrders() const {
+  int cnt = engine_.outOrders().size();
+  DynamicArray<OutOrder> res(cnt > 0 ? cnt : 4);
+  engine_.outOrders().foreach(
+      [&res](int, const OutOrder &o) { res.push_back(o); });
+  mergeSort(res.data(), res.size(),
+            [](const OutOrder &a, const OutOrder &b) { return a.outid < b.outid; });
   return res;
 }
 
@@ -645,7 +638,9 @@ HttpResponse Routes::handleGetItemById(int itemId) const {
 HttpResponse Routes::handleCreateItem(const HttpRequest &req) {
   Item item;
   int reqId = 0;
-  jsonGetInt(req.body, "itemid", reqId);
+  if (jsonHasKey(req.body, "itemid") && !jsonGetInt(req.body, "itemid", reqId)) {
+    return errorResponse(400, "Ma vat tu (itemid) vuot pham vi so nguyen");
+  }
   item.itemid = (reqId > 0) ? reqId : nextItemId_;
 
   if (!jsonGetString(req.body, "itemname", item.itemname) ||
@@ -665,8 +660,13 @@ HttpResponse Routes::handleCreateItem(const HttpRequest &req) {
         400, "Du lieu chuoi khong duoc chua dau phay hoac xuong dong");
   }
 
-  jsonGetLongLong(req.body, "price", item.price);
-  jsonGetInt(req.body, "remindthreshold", item.remindthreshold);
+  if (jsonHasKey(req.body, "price") && !jsonGetLongLong(req.body, "price", item.price)) {
+    return errorResponse(400, "Don gia (price) khong hop le");
+  }
+  if (jsonHasKey(req.body, "remindthreshold") &&
+      !jsonGetInt(req.body, "remindthreshold", item.remindthreshold)) {
+    return errorResponse(400, "Nguong canh bao vuot pham vi so nguyen");
+  }
   item.totalcount = 0;
 
   if (item.price < 0 || item.remindthreshold < 0) {
@@ -700,8 +700,13 @@ HttpResponse Routes::handleUpdateItem(int itemId, const HttpRequest &req) {
   jsonGetString(req.body, "itemname", updated.itemname);
   jsonGetString(req.body, "category", updated.category);
   jsonGetString(req.body, "unit", updated.unit);
-  jsonGetLongLong(req.body, "price", updated.price);
-  jsonGetInt(req.body, "remindthreshold", updated.remindthreshold);
+  if (jsonHasKey(req.body, "price") && !jsonGetLongLong(req.body, "price", updated.price)) {
+    return errorResponse(400, "Don gia (price) khong hop le");
+  }
+  if (jsonHasKey(req.body, "remindthreshold") &&
+      !jsonGetInt(req.body, "remindthreshold", updated.remindthreshold)) {
+    return errorResponse(400, "Nguong canh bao vuot pham vi so nguyen");
+  }
 
   if (updated.itemname.empty()) {
     return errorResponse(400, "Ten vat tu (itemname) khong duoc de trong");
@@ -755,7 +760,10 @@ HttpResponse Routes::handleInbound(const HttpRequest &req) {
   int qty = 0;
   std::string slot;
 
-  jsonGetInt(req.body, "batchid", reqBatchId);
+  int batchId = 0;
+  if (jsonHasKey(req.body, "batchid") && !jsonGetInt(req.body, "batchid", reqBatchId)) {
+    return errorResponse(400, "Ma lo (batchid) vuot pham vi so nguyen");
+  }
   if (!jsonGetInt(req.body, "itemid", itemId)) {
     return errorResponse(400, "Thieu ma vat tu (itemid)");
   }
@@ -779,7 +787,7 @@ HttpResponse Routes::handleInbound(const HttpRequest &req) {
     return errorResponse(400, "So luong nhap (initialcount) phai > 0");
   }
 
-  int batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
+  batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
   if (engine_.findBatch(batchId) != nullptr) {
     return errorResponse(400, "Ma lo (batchid) da ton tai: " +
                                   std::to_string(batchId));
@@ -828,7 +836,7 @@ HttpResponse Routes::handleInboundUndo() {
 
   if (act.type == OrderActionType::add &&
       engine_.findBatch(act.batch.batchid) != nullptr) {
-    rebuildEngineWithoutBatch(act.batch.batchid);
+    engine_.removeBatch(act.batch.batchid);
   }
 
   const Item *updatedItem = inventoryService_.findById(act.batch.itemid);
@@ -888,11 +896,14 @@ HttpResponse Routes::handleStageAddBatch(const HttpRequest &req) {
   }
   int itemId = 0;
   int reqBatchId = 0;
+  int batchId = 0;
   int expiryDate = 0;
   int qty = 0;
   std::string slot;
 
-  jsonGetInt(req.body, "batchid", reqBatchId);
+  if (jsonHasKey(req.body, "batchid") && !jsonGetInt(req.body, "batchid", reqBatchId)) {
+    return errorResponse(400, "Ma lo (batchid) vuot pham vi so nguyen");
+  }
   if (!jsonGetInt(req.body, "itemid", itemId) ||
       inventoryService_.findById(itemId) == nullptr) {
     return errorResponse(
@@ -914,7 +925,7 @@ HttpResponse Routes::handleStageAddBatch(const HttpRequest &req) {
     return errorResponse(400, "So luong nhap phai > 0");
   }
 
-  int batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
+  batchId = (reqBatchId > 0) ? reqBatchId : nextBatchId_;
   if (engine_.findBatch(batchId) != nullptr) {
     return errorResponse(400, "Ma lo (batchid) da ton tai trong kho: " +
                                   std::to_string(batchId));
@@ -1027,13 +1038,15 @@ HttpResponse Routes::handleGetOrders() const {
               return a.applyid < b.applyid;
             });
 
+  DynamicArray<OutOrder> allOutOrders = collectAllOutOrders();
+
   std::ostringstream oss;
   oss << "{"
       << "\"pendingQueue\":" << JsonSerializer::toJson(engine_.pendingOrders())
       << ","
       << "\"processedOrders\":" << JsonSerializer::toJsonArray(allProcessed)
       << ","
-      << "\"outOrders\":" << JsonSerializer::toJsonArray(sessionOutOrders_)
+      << "\"outOrders\":" << JsonSerializer::toJsonArray(allOutOrders)
       << "}";
   return jsonResponse(200, oss.str());
 }
@@ -1041,7 +1054,9 @@ HttpResponse Routes::handleGetOrders() const {
 HttpResponse Routes::handleCreateOrder(const HttpRequest &req) {
   ApplyOrder order;
   int reqApplyId = 0;
-  jsonGetInt(req.body, "applyid", reqApplyId);
+  if (jsonHasKey(req.body, "applyid") && !jsonGetInt(req.body, "applyid", reqApplyId)) {
+    return errorResponse(400, "Ma don (applyid) vuot pham vi so nguyen");
+  }
   order.applyid = (reqApplyId > 0) ? reqApplyId : nextApplyId_;
 
   if (!jsonGetString(req.body, "requesterid", order.requesterid) ||
@@ -1117,9 +1132,11 @@ HttpResponse Routes::handleDispatchOrder(const HttpRequest &req) {
   }
 
   int outDate = 20261215;
-  jsonGetInt(req.body, "outdate", outDate);
+  if (jsonHasKey(req.body, "outdate") && !jsonGetInt(req.body, "outdate", outDate)) {
+    return errorResponse(400, "Ngay xuat (outdate) khong hop le");
+  }
   if (!isValidDateYyyymmdd(outDate)) {
-    return errorResponse(400, "Ngay xuat (outdate) phai co dang YYYYMMDD");
+    return errorResponse(400, "Ngay xuat (outdate) phai co dang YYYYMMDD hop le");
   }
 
   int headApplyId = engine_.pendingOrders().peek().applyid;
@@ -1128,15 +1145,9 @@ HttpResponse Routes::handleDispatchOrder(const HttpRequest &req) {
 
   const ApplyOrder *processed = engine_.doneOrders().find(headApplyId);
   ApplyOrder applyResult = (processed != nullptr) ? *processed : ApplyOrder{};
-  std::string message = "OK";
-
-  if (ok) {
-    outOrder.outid = nextSessionOutId_++;
-    sessionOutOrders_.push_back(outOrder);
-  } else {
-    message = "Khong du ton kho kha dung cho don #" +
-              std::to_string(headApplyId);
-  }
+  std::string message = ok ? "OK"
+                           : ("Khong du ton kho kha dung cho don #" +
+                              std::to_string(headApplyId));
 
   std::ostringstream oss;
   oss << "{"
@@ -1225,7 +1236,7 @@ HttpResponse Routes::handleViz(const HttpRequest &req) const {
       << (inboundService_ ? inboundService_->stagingCount() : 0) << ","
       << "\"stagingUndoCount\":"
       << (inboundService_ ? inboundService_->undoCount() : 0) << ","
-      << "\"outOrderCount\":" << sessionOutOrders_.size() << "},"
+      << "\"outOrderCount\":" << engine_.outOrders().size() << "},"
       << "\"hashTable\":{"
       << "\"size\":" << engine_.items().size() << ","
       << "\"bucketCount\":" << engine_.items().bucketcount() << ","
@@ -1312,7 +1323,11 @@ HttpResponse Routes::handleRunBenchmark() const {
 }
 
 HttpResponse Routes::handleSave() {
-  save();
+  if (!save()) {
+    return errorResponse(
+        500, "Khong the ghi du lieu ra thu muc CSV (file co the dang bi khoa): " +
+                 dataDir_);
+  }
   std::ostringstream oss;
   oss << "{"
       << "\"saved\":true,"

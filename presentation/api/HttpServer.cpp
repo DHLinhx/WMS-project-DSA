@@ -10,10 +10,12 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 #endif
 
 #include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -22,6 +24,7 @@ namespace {
 
 constexpr std::size_t kMaxHeaderBytes = 64 * 1024;
 constexpr std::size_t kMaxBodyBytes = 1024 * 1024;
+constexpr int kSocketTimeoutMs = 5000;
 constexpr std::uintptr_t kInvalidHandle = static_cast<std::uintptr_t>(-1);
 
 #ifdef _WIN32
@@ -30,6 +33,13 @@ void closeNativeSocket(NativeSocket s) {
   if (s != INVALID_SOCKET) {
     closesocket(s);
   }
+}
+void applySocketTimeouts(NativeSocket s, int timeoutMs) {
+  DWORD tv = static_cast<DWORD>(timeoutMs);
+  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO,
+             reinterpret_cast<const char *>(&tv), sizeof(tv));
+  setsockopt(s, SOL_SOCKET, SO_SNDTIMEO,
+             reinterpret_cast<const char *>(&tv), sizeof(tv));
 }
 NativeSocket toNative(std::uintptr_t h) {
   return (h == kInvalidHandle) ? INVALID_SOCKET : static_cast<NativeSocket>(h);
@@ -44,6 +54,13 @@ void closeNativeSocket(NativeSocket s) {
   if (s >= 0) {
     close(s);
   }
+}
+void applySocketTimeouts(NativeSocket s, int timeoutMs) {
+  timeval tv{};
+  tv.tv_sec = timeoutMs / 1000;
+  tv.tv_usec = (timeoutMs % 1000) * 1000;
+  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 }
 NativeSocket toNative(std::uintptr_t h) {
   return (h == kInvalidHandle) ? -1 : static_cast<NativeSocket>(h);
@@ -108,12 +125,53 @@ std::string statusReason(int code) {
     case 201: return "Created";
     case 204: return "No Content";
     case 400: return "Bad Request";
+    case 403: return "Forbidden";
     case 404: return "Not Found";
     case 405: return "Method Not Allowed";
+    case 408: return "Request Timeout";
     case 413: return "Payload Too Large";
+    case 415: return "Unsupported Media Type";
     case 500: return "Internal Server Error";
     default:  return "OK";
   }
+}
+
+bool isReservedWindowsName(const std::string &segment) {
+  if (segment.empty()) return false;
+  std::size_t dot = segment.find('.');
+  std::string stem = toLowerAscii(dot == std::string::npos ? segment : segment.substr(0, dot));
+  while (!stem.empty() && (stem.back() == ' ' || stem.back() == '.')) {
+    stem.pop_back();
+  }
+  if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") {
+    return true;
+  }
+  if (stem.size() == 4 &&
+      (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) &&
+      stem[3] >= '1' && stem[3] <= '9') {
+    return true;
+  }
+  return false;
+}
+
+bool isPathInsideRoot(const std::filesystem::path &root,
+                      const std::filesystem::path &candidate) {
+  auto rIt = root.begin();
+  auto cIt = candidate.begin();
+  for (; rIt != root.end(); ++rIt, ++cIt) {
+    if (cIt == candidate.end() || *rIt != *cIt) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool isAllowedLocalOrigin(const std::string &origin, int port) {
+  if (origin.empty()) return true;
+  std::string lower = toLowerAscii(origin);
+  std::string p = std::to_string(port);
+  return lower == ("http://localhost:" + p) ||
+         lower == ("http://127.0.0.1:" + p);
 }
 
 std::string mimeTypeForPath(const std::string &path) {
@@ -197,9 +255,7 @@ bool readHttpRequest(NativeSocket sock, std::string &rawOut, int &errorStatus) {
 std::string formatResponse(const HttpResponse &res) {
   std::ostringstream oss;
   oss << "HTTP/1.1 " << res.status << " " << statusReason(res.status) << "\r\n"
-      << "Access-Control-Allow-Origin: *\r\n"
-      << "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-      << "Access-Control-Allow-Headers: Content-Type\r\n"
+      << "X-Content-Type-Options: nosniff\r\n"
       << "Cache-Control: no-store\r\n"
       << "Connection: close\r\n";
   if (res.status != 204) {
@@ -262,8 +318,32 @@ HttpResponse HttpServer::serveStatic(const std::string &requestPath) const {
   }
 
   std::string rel = (decoded == "/") ? "/index.html" : decoded;
-  std::string fullPath = webRoot_ + rel;
-  std::ifstream file(fullPath.c_str(), std::ios::binary);
+  std::string relNoLead = rel.substr(1);
+  if (relNoLead.empty() || relNoLead.find(':') != std::string::npos) {
+    return {400, "application/json; charset=utf-8", "{\"error\":\"Duong dan khong hop le\"}"};
+  }
+
+  std::filesystem::path relPath(relNoLead);
+  for (const auto &part : relPath) {
+    if (isReservedWindowsName(part.string())) {
+      return {404, "application/json; charset=utf-8", "{\"error\":\"Khong tim thay tai nguyen\"}"};
+    }
+  }
+
+  std::error_code ec;
+  std::filesystem::path rootCanon = std::filesystem::weakly_canonical(std::filesystem::path(webRoot_), ec);
+  if (ec) {
+    return {500, "application/json; charset=utf-8", "{\"error\":\"Loi cau hinh webRoot\"}"};
+  }
+  std::filesystem::path targetCanon = std::filesystem::weakly_canonical(rootCanon / relPath, ec);
+  if (ec || !isPathInsideRoot(rootCanon, targetCanon)) {
+    return {400, "application/json; charset=utf-8", "{\"error\":\"Tu choi truy cap duong dan ngoai webRoot\"}"};
+  }
+  if (!std::filesystem::is_regular_file(targetCanon, ec) || ec) {
+    return {404, "application/json; charset=utf-8", "{\"error\":\"Khong tim thay tai nguyen\"}"};
+  }
+
+  std::ifstream file(targetCanon, std::ios::binary);
   if (!file.is_open()) {
     return {404, "application/json; charset=utf-8", "{\"error\":\"Khong tim thay tai nguyen\"}"};
   }
@@ -327,6 +407,7 @@ bool HttpServer::start() {
       if (!running_) break;
       continue;
     }
+    applySocketTimeouts(clientSock, kSocketTimeoutMs);
 
     std::string raw;
     int readErr = 0;
@@ -334,8 +415,8 @@ bool HttpServer::start() {
     HttpResponse res;
 
     if (!ok) {
-      int status = (readErr != 0) ? readErr : 400;
-      res = {status, "application/json; charset=utf-8", "{\"error\":\"Yeu cau HTTP khong hop le\"}"};
+      int status = (readErr != 0) ? readErr : (raw.empty() ? 408 : 400);
+      res = {status, "application/json; charset=utf-8", "{\"error\":\"Yeu cau HTTP khong hop le hoac het thoi gian cho\"}"};
     } else {
       std::size_t headerEnd = raw.find("\r\n\r\n");
       std::size_t lineEnd = raw.find("\r\n");
@@ -344,6 +425,22 @@ bool HttpServer::start() {
       HttpRequest req;
       std::string target;
       rlss >> req.method >> target;
+
+      if (headerEnd != std::string::npos && lineEnd != std::string::npos && headerEnd > lineEnd + 2) {
+        std::istringstream hss(raw.substr(lineEnd + 2, headerEnd - (lineEnd + 2)));
+        std::string hline;
+        while (std::getline(hss, hline)) {
+          std::size_t colon = hline.find(':');
+          if (colon == std::string::npos) continue;
+          std::string hname = toLowerAscii(trimAscii(hline.substr(0, colon)));
+          std::string hval = trimAscii(hline.substr(colon + 1));
+          if (hname == "content-type") {
+            req.contentType = hval;
+          } else if (hname == "origin") {
+            req.origin = hval;
+          }
+        }
+      }
 
       std::size_t qPos = target.find('?');
       if (qPos == std::string::npos) {
@@ -360,7 +457,12 @@ bool HttpServer::start() {
       if (req.method == "OPTIONS") {
         res = {204, "text/plain; charset=utf-8", ""};
       } else if (req.path == "/api" || req.path.rfind("/api/", 0) == 0) {
-        if (apiHandler_) {
+        if (!isAllowedLocalOrigin(req.origin, port_)) {
+          res = {403, "application/json; charset=utf-8", "{\"error\":\"Tu choi Origin khong hop le\"}"};
+        } else if (req.method == "POST" &&
+                   toLowerAscii(req.contentType).rfind("application/json", 0) != 0) {
+          res = {415, "application/json; charset=utf-8", "{\"error\":\"POST /api/* bat buoc Content-Type: application/json\"}"};
+        } else if (apiHandler_) {
           res = apiHandler_(req);
         } else {
           res = {500, "application/json; charset=utf-8", "{\"error\":\"API handler chua duoc cau hinh\"}"};
