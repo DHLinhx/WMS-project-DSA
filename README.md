@@ -83,7 +83,7 @@ Mở trình duyệt truy cập **`http://localhost:8081`** (hoặc `8080`) để
 
 ---
 
-## 5. Chạy Bộ Kiểm thử Tự động (14 bộ test)
+## 5. Chạy Bộ Kiểm thử Tự động (15 bộ test)
 
 ```powershell
 mkdir -Force build\tests | Out-Null
@@ -105,6 +105,7 @@ g++ -std=c++17 -Wall -Wextra tests/service/ExpiryAlertServiceTest.cpp -o build/t
 g++ -std=c++17 -Wall -Wextra -I. tests/service/warehouseengineTest.cpp persistence/CsvStorage.cpp -o build/tests/engine_test.exe && .\build\tests\engine_test.exe
 g++ -std=c++17 -Wall -Wextra -I. tests/integration/Mc1Mc2Test.cpp -o build/tests/mc1mc2_test.exe && .\build\tests\mc1mc2_test.exe
 g++ -std=c++17 -Wall -Wextra -I. tests/integration/PersistenceRoundTripTest.cpp persistence/CsvStorage.cpp benchmark/DataGenerator.cpp -o build/tests/roundtrip_test.exe && .\build\tests\roundtrip_test.exe
+g++ -std=c++17 -Wall -Wextra -Werror tests/api/JsonSerializerTest.cpp -o build/tests/json_test.exe && .\build\tests\json_test.exe
 ```
 
 ---
