@@ -2,9 +2,9 @@
 #include <iostream>
 #include <string>
 
-#include "../../core/ds/HashTable.hpp"
-#include "../../core/model/Batch.hpp"
-#include "../../core/model/Item.hpp"
+#include "../../core/ds/hashtable.hpp"
+#include "../../core/model/batch.hpp"
+#include "../../core/model/item.hpp"
 
 namespace {
 

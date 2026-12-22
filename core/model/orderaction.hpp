@@ -1,7 +1,7 @@
 #ifndef ORDER_ACTION_HPP
 #define ORDER_ACTION_HPP
 
-#include "Batch.hpp"
+#include "batch.hpp"
 
 enum class OrderActionType {
     add,    

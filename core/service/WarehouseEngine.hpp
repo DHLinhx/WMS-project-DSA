@@ -3,17 +3,17 @@
 
 #include <string>
 
-#include "../algorithm/FefoDispatcher.hpp"
+#include "../algorithm/fefodispatcher.hpp"
 #include "../ds/CancellableQueue.hpp"
 #include "../ds/DynamicArray.hpp"
 #include "../ds/ExpiryIndex.hpp"
-#include "../ds/HashTable.hpp"
-#include "../ds/MinHeap.hpp"
+#include "../ds/hashtable.hpp"
+#include "../ds/minheap.hpp"
 #include "../ds/Trie.hpp"
-#include "../model/ApplyOrder.hpp"
-#include "../model/Batch.hpp"
-#include "../model/Item.hpp"
-#include "../model/OutOrder.hpp"
+#include "../model/applyorder.hpp"
+#include "../model/batch.hpp"
+#include "../model/item.hpp"
+#include "../model/outorder.hpp"
 
 class WarehouseEngine {
 private:

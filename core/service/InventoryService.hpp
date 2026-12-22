@@ -4,7 +4,7 @@
 #include <string>
 
 #include "../ds/DynamicArray.hpp"
-#include "../model/Item.hpp"
+#include "../model/item.hpp"
 #include "WarehouseEngine.hpp"
 
 class InventoryService {

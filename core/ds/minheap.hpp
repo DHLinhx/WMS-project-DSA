@@ -149,6 +149,9 @@ public:
     // Nap tu mang thuong va xay lai heap trong O(n)
     void assign(const T* arr, int n) {
         clear();
+        if (arr == nullptr || n <= 0) {
+            return;
+        }
         if (n > capacity_) {
             resize(n);
         }

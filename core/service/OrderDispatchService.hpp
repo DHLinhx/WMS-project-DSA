@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <string>
 
 #include "../ds/CancellableQueue.hpp"
+#include "../ds/hashtable.hpp"
 #include "../model/applyorder.hpp"
 #include "../model/outorder.hpp"
 
@@ -66,8 +68,15 @@ public:
 
         ApplyOrder order = pendingQueue_.dequeue();
 
+        HashTable<int, long long> need(17);
         for (const auto& item : order.items) {
-            if (!canFulfill(item.itemid, item.requestedcount, outDate)) {
+            long long* cur = need.find(item.itemid);
+            long long totalNeed = (cur != nullptr) ? (*cur + item.requestedcount)
+                                                   : static_cast<long long>(item.requestedcount);
+            need.insert(item.itemid, totalNeed);
+
+            if (totalNeed > std::numeric_limits<int>::max() ||
+                !canFulfill(item.itemid, static_cast<int>(totalNeed), outDate)) {
                 order.status = ApplyOrderStatus::rejected;
                 processedOrders_.pushBack(order);
                 res.success = false;
