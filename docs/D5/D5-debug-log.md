@@ -35,7 +35,29 @@
 
 ## 3. Lỗi của Hạo
 
-*(chờ Hạo bổ sung)*
+### Lỗi #1 – Không biên dịch được khi ghép `CancellableQueue.hpp` với `hashtable.hpp` (thiếu `public:`, constructor/destructor và lỗi `rehash()`)
+
+- **Ngày:** 13/12 | **File:** `core/ds/CancellableQueue.hpp`, `core/ds/hashtable.hpp`
+- **Triệu chứng:** Khi kéo `hashtable.hpp` từ `main` về để ghép `CancellableQueue`, không gọi được `insert`/`find`/`remove`/`size`, gặp hàng loạt lỗi cú pháp (`bucktets`, `cosnt`, `haskey`, `nulllptr`, `cur`/`curr`, `const K* key` thay vì `const K& key`), và hàm `rehash()` thiếu dòng nối `curr->next = newbuckets[idx];` nên dễ mất node khi đụng độ bucket.
+- **Nguyên nhân gốc:** Bản đầu tiên của `hashtable.hpp` đẩy lên `main` chưa có mục `public:`, thiếu constructor/destructor khởi tạo `buckets`/`capacity`/`count` và chưa được compile thử trước khi merge.
+- **Cách sửa:** Báo Lĩnh sửa lại đầy đủ trên `main` rồi mới `git merge main` vào nhánh `feat/cancellable-queue`. Trong `CancellableQueue::cancelById()`, do `index_.find(id)` trả `Node**`, mình chép sẵn `Node* target = *nodePtr;` trước rồi mới gọi `index_.remove(id)` và `list_.removeNode(target)` để tránh đọc vùng nhớ đã giải phóng (dangling pointer).
+- **Test chống tái phát:** `tests/ds/CancellableQueueTest.cpp` có bài stress test 1.000 thao tác ngẫu nhiên với `initialBucketCap = 5` ép `rehash` nhiều lần, đối chiếu với mảng tuyến tính `NaiveBaseline` và luôn `assert(q.isConsistent())` sau mọi thao tác.
+
+### Lỗi #2 – Lỗi linker `undefined reference to 'WinMain'`, commit nhầm file rỗng và Windows chặn chạy `.exe` test
+
+- **Ngày:** 07/12 & 14/12 | **File:** `core/ds/DoublyLinkedList.hpp`, `presentation/api/JsonSerializer.hpp`, `tests/ds/DoublyLinkedListTest.cpp`, `tests/api/JsonSerializerTest.cpp`
+- **Triệu chứng:** Chạy `g++ -std=c++17 -Wall -Wextra` báo `undefined reference to 'WinMain'`; lúc commit `JsonSerializer` Git hiện `2 files changed, 0 insertions(+)`. Khi lưu và biên dịch ra file `.exe`, PowerShell lại báo `An Application Control policy has blocked this file`.
+- **Nguyên nhân gốc:** Lúc đầu bấm nhầm tạo thư mục tên `DoublyLinkedList.hpp` trong Explorer và quên bấm `Ctrl + S` trong VS Code nên file test trên ổ đĩa vẫn trống (không có `int main()`). Sau khi compile thành công thì tính năng Smart App Control trên Windows 11 chặn các file `.exe` tự biên dịch không có chữ ký số.
+- **Cách sửa:** Xóa thư mục tạo nhầm, tạo lại đúng file trong VS Code và bật **Auto Save** để không quên lưu nữa; cấu hình lại Smart App Control để chạy được file test biên dịch cục bộ.
+- **Test chống tái phát:** Luôn biên dịch với `-Wall -Wextra` và chạy thấy `[PASS]` trên cả 4 file test của Hạo (`DoublyLinkedListTest.cpp`, `CancellableQueueTest.cpp`, `OrderDispatchServiceTest.cpp`, `JsonSerializerTest.cpp`) trước khi xóa `.exe` tạm và `git commit`.
+
+### Lỗi #3 – Chưa serialize được `Item` do `item.hpp` từng trống và còn sót `std::vector` / `std::unordered_map`
+
+- **Ngày:** 14/12–15/12 | **File:** `core/ds/CancellableQueue.hpp`, `core/service/OrderDispatchService.hpp`, `presentation/api/JsonSerializer.hpp`, `tests/ds/CancellableQueueTest.cpp`, `tests/service/OrderDispatchServiceTest.cpp`
+- **Triệu chứng:** Khi mới viết `JsonSerializer.hpp`, chưa thêm được hàm `toJson(const Item&)` vì `core/model/item.hpp` trên `main` trống 0 byte. Sau đó khi nhóm rà lại yêu cầu thuần DSA, phát hiện 5 file trên còn `#include <vector>` hoặc `#include <unordered_map>`.
+- **Nguyên nhân gốc:** `item.hpp` chưa được đẩy nội dung ở đợt merge đầu; còn bản nháp ban đầu dùng tạm `std::vector` cho hàm `toVector()`, mảng lịch sử, mảng kết quả `allocateItem` và dùng `std::unordered_map` để giả lập tồn kho trong file test.
+- **Cách sửa:** Nhắc Lĩnh bổ sung `item.hpp` rồi merge `origin/main` để thêm `toJson(long long)` và `toJson(const Item&)` (gồm `isLowStock`). Sau đó bỏ sạch `<vector>` và `<unordered_map>` ở toàn bộ 8 file của Hạo: đổi `toVector()` thành `forEach()`, đổi `processedOrders_`/`outOrders_` sang `DoublyLinkedList`, nâng `toJsonArray` thành template tổng quát + thêm `toJson(const DoublyLinkedList<T>&)`, và đổi mock trong test sang `HashTable<int, int>` + struct mảng thô (`NaiveBaseline`, `BatchSlice`).
+- **Test chống tái phát:** Quét toàn bộ 8 file của Hạo xác nhận 0 kết quả `<vector>`, `<map>`, `<unordered_map>`; biên dịch và chạy lại cả 4 file test với `g++ -std=c++17 -Wall -Wextra` đều 0 warning và pass 100%.
 
 ## 4. Lỗi của Diệu
 
