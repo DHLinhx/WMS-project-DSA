@@ -207,7 +207,10 @@ public:
 
     const HashTable<int,Item>& items() const {return items_;}
     const HashTable<int,Batch>& batches() const {return batches_;}
+    const HashTable<int, BatchMinHeap>& fefoHeaps() const { return fefoHeaps_; }
+    const BatchMinHeap* findFefoHeap(int itemId) const { return fefoHeaps_.find(itemId); }
     const ExpiryIndex& expiryIndex() const { return expiryIndex_; }
+    const Trie& nameTrie() const { return nameTrie_; }
     const CancellableQueue<int, ApplyOrder>& pendingOrders() const { return orderQueue_; }
     const HashTable<int, ApplyOrder>& doneOrders() const { return doneOrders_; }
     const HashTable<int, OutOrder>& outOrders() const { return outOrders_; }
